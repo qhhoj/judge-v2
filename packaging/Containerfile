@@ -1,4 +1,4 @@
-# Judge image: the static qhhoj-judge binary, isolate 2.6 and the day-one language runtimes (DEPLOY.md steps 2 and 3).
+# Judge image: the static qhhoj-judge binary, isolate 2.6 and the day-one language runtimes (as in DEPLOY.md).
 # Build from the repository root: podman build -f packaging/Containerfile -t qhhoj-judge .
 # Running it needs cgroup v2 and extra capabilities: see "Container image" in DEPLOY.md.
 

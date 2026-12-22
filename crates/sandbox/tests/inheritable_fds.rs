@@ -7,7 +7,7 @@ fn a_leaked_fd_is_reported_and_a_close_on_exec_one_is_not() {
     let inherited = inheritable_fds().unwrap();
     assert!(
         inherited.is_empty(),
-        "the test process itself inherited {inherited:?}: run it as CONTRIBUTING says (flock -o)"
+        "the test process itself inherited {inherited:?}: run it under `flock -o` (README.md)"
     );
     let leaked = tempfile::tempfile().unwrap();
     let (held_read, _held_write) = std::io::pipe().unwrap(); // close-on-exec, like another slot's channel

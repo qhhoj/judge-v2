@@ -71,7 +71,7 @@ pub enum BridgeEvent {
     Ack(AssignmentRef, u32),
     Disconnect,
     Error(String),
-    /// A oneof member this minor does not know (a newer bridge): ignored (docs/protocol.md#versioning).
+    /// A oneof member this minor does not know (a newer bridge): ignored.
     Unknown,
 }
 

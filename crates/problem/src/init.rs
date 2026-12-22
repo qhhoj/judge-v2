@@ -1,4 +1,5 @@
-//! The init.yml subset `compileInitYaml` emits (docs/grading.md; the backend's `compileInitYaml` writes it). Unknown keys are refused by name.
+//! The init.yml subset `compileInitYaml` emits in the backend.
+//! Unknown keys are refused by name.
 
 use serde::Deserialize;
 use serde_norway::{Mapping, Value};

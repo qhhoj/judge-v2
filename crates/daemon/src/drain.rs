@@ -1,4 +1,4 @@
-//! SIGTERM drain: finish what the judge holds, up to a deadline (docs/operations.md#drain).
+//! SIGTERM drain: finish what the judge holds, up to a deadline.
 
 use std::time::{Duration, Instant};
 

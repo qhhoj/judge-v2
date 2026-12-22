@@ -1,4 +1,4 @@
-//! JSON lines to stdout; journald stores them (docs/operations.md#logs).
+//! JSON lines to stdout; journald stores them.
 
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::MakeWriter;

@@ -3,7 +3,7 @@
 //! another directory: it falls back to an earlier end record when the last one's directory does not parse (an
 //! archive stored inside an entry has one), shifts every offset when it sees prepended bytes, and reads the zip64
 //! record only when the plain one is saturated. `extract_zip` refuses an archive on which the two would differ, so
-//! the judge never grades files the backend did not check (backend-v2#293).
+//! the judge never grades files the backend did not check.
 
 use std::fs::File;
 use std::os::unix::fs::FileExt;

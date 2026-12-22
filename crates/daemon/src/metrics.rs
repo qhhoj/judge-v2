@@ -1,4 +1,4 @@
-//! Prometheus text on loopback (docs/operations.md#metrics).
+//! Prometheus text on loopback.
 
 use judge_grader::judge::{Outcome, RetryReason};
 use prometheus::{

@@ -1,4 +1,4 @@
-//! Finds a problem's init.yml and case files for one assignment (docs/grading.md#caching-and-data-version).
+//! Finds a problem's init.yml and case files for one assignment.
 
 use crate::archive::{ZipLimits, extract_zip};
 use crate::code::problem_dir;

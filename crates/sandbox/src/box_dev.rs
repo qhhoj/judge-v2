@@ -1,6 +1,6 @@
 //! The `/dev` of a box: a judge-made directory of empty placeholders and stream links, bound read-only, with
 //! each host device bound over its placeholder. A box sees these devices and links and nothing else of the
-//! host's `/dev` (docs/grading.md#box-lifecycle).
+//! host's `/dev`.
 
 use crate::error::SandboxError;
 use std::fs::OpenOptions;

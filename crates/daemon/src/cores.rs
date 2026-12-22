@@ -1,4 +1,4 @@
-//! One worker per physical core, SMT siblings excluded, the first core left to the daemon (docs/operations.md#config).
+//! One worker per physical core, SMT siblings excluded, the first core left to the daemon.
 
 use crate::config::Config;
 use std::collections::BTreeSet;
