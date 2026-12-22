@@ -255,10 +255,6 @@ impl Outboxes {
         finished
     }
 
-    pub fn remove(&self, r: &AssignmentRef) {
-        self.inner.lock().unwrap().remove(r);
-    }
-
     pub fn pending_after(&self, r: &AssignmentRef, seq: u32) -> Vec<Envelope> {
         self.inner.lock().unwrap().get(r).map(|o| o.pending_after(seq)).unwrap_or_default()
     }

@@ -3,7 +3,7 @@ use judge_daemon::config::parse;
 use judge_daemon::link::{CLOSE, Connection, LinkContext, SlotPool, SlotsFull, run_link};
 use judge_daemon::metrics::Metrics;
 use judge_daemon::outbox::{AssignmentRef, Body, OUTBOX_WATERMARK, Outboxes};
-use judge_daemon::wire::{Assignment, HelloInfo, seq_of};
+use judge_daemon::wire::{Assignment, HelloInfo};
 use judge_grader::generate::GenerationPlan;
 use judge_proto::v1::{self, BridgeMessage, bridge_message, judge_message};
 use std::sync::atomic::Ordering;
@@ -11,6 +11,19 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use support::fake_bridge::{eventually, start};
 use tokio::sync::{RwLock, watch};
+
+/// The sequence number of a run's message; None for one that belongs to no run.
+fn seq_of(message: &v1::JudgeMessage) -> Option<u32> {
+    use judge_message::Body as J;
+    match message.body.as_ref()? {
+        J::Accepted(m) => Some(m.seq),
+        J::Compiled(m) => Some(m.seq),
+        J::Started(m) => Some(m.seq),
+        J::Cases(m) => Some(m.seq),
+        J::Final(m) => Some(m.seq),
+        _ => None,
+    }
+}
 
 #[derive(Default)]
 struct FakePool {
@@ -28,9 +41,6 @@ impl SlotPool for FakePool {
     }
     fn abort(&self, r: &AssignmentRef) {
         self.events.lock().unwrap().push(format!("abort {}", r.submission_id));
-    }
-    fn drop_run(&self, r: &AssignmentRef) {
-        self.events.lock().unwrap().push(format!("drop {}", r.submission_id));
     }
     fn generate(&self, plan: GenerationPlan, session_id: String) -> Result<(), SlotsFull> {
         if self.full {
@@ -211,7 +221,7 @@ async fn a_dropped_ref_ends_with_one_final_aborted_and_leaves_no_outbox() {
     h.bridge.hang_up(0);
     eventually(|| h.bridge.session_count() == 2).await;
     h.bridge.send(1, welcome(vec![]));
-    eventually(|| h.pool.events.lock().unwrap().contains(&"drop live".to_string())).await;
+    eventually(|| h.pool.events.lock().unwrap().contains(&"abort live".to_string())).await;
     // The live run's worker reports once more, then finishes: only its Final goes out, as ABORTED.
     h.outboxes.push(&r("live"), Body::Compiled { log: String::new() });
     h.outboxes.push(&r("live"), graded());

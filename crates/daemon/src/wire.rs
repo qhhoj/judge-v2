@@ -60,7 +60,6 @@ pub enum BridgeEvent {
     Welcome {
         session_id: String,
         resume: Vec<(AssignmentRef, ResumeDecision)>,
-        ping_interval_ms: u32,
         max_cases_per_message: u32,
         max_log_bytes: u32,
     },
@@ -163,7 +162,6 @@ pub fn from_bridge(message: BridgeMessage) -> Result<BridgeEvent, WireError> {
             BridgeEvent::Welcome {
                 session_id: w.session_id,
                 resume: w.resume.into_iter().map(resume).collect::<Result<_, _>>()?,
-                ping_interval_ms: w.ping_interval_ms,
                 max_cases_per_message: limits.max_cases_per_message,
                 max_log_bytes: limits.max_log_bytes,
             }
@@ -321,18 +319,6 @@ fn body(r: &AssignmentRef, seq: u32, b: &Body) -> judge_message::Body {
 
 pub fn to_judge(r: &AssignmentRef, envelope: &Envelope) -> JudgeMessage {
     JudgeMessage { body: Some(body(r, envelope.seq, &envelope.body)) }
-}
-
-pub fn seq_of(message: &JudgeMessage) -> Option<u32> {
-    use judge_message::Body as J;
-    match message.body.as_ref()? {
-        J::Accepted(m) => Some(m.seq),
-        J::Compiled(m) => Some(m.seq),
-        J::Started(m) => Some(m.seq),
-        J::Cases(m) => Some(m.seq),
-        J::Final(m) => Some(m.seq),
-        _ => None,
-    }
 }
 
 fn plain(body: judge_message::Body) -> JudgeMessage {

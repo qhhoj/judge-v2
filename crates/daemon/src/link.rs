@@ -30,7 +30,6 @@ pub struct SlotsFull;
 pub trait SlotPool: Send + Sync {
     fn assign(&self, assignment: Assignment) -> Result<(), SlotsFull>;
     fn abort(&self, r: &AssignmentRef);
-    fn drop_run(&self, r: &AssignmentRef);
     /// Takes a free slot for a generation of the session `session_id`.
     fn generate(&self, plan: GenerationPlan, session_id: String) -> Result<(), SlotsFull>;
     fn cancel_generation(&self, generation_id: &str);
@@ -238,7 +237,7 @@ async fn handshake(
     let mut inbound = client.session(authed(&ctx.config, outbound)?).await?.into_inner();
     let first = inbound.message().await?;
     let event = first.map(wire::from_bridge).transpose().map_err(|e| LinkError::Protocol(e.to_string()))?;
-    let Some(BridgeEvent::Welcome { session_id, resume, max_cases_per_message, max_log_bytes, .. }) = event
+    let Some(BridgeEvent::Welcome { session_id, resume, max_cases_per_message, max_log_bytes }) = event
     else {
         return Err(LinkError::Protocol("first bridge message was not Welcome".into()));
     };
@@ -320,10 +319,10 @@ impl Session<'_> {
                     self.sent.insert(r, from_seq.saturating_sub(1));
                 }
                 _ => {
-                    // Nothing already queued goes out; the run ends with one Final{ABORTED} (docs/protocol.md#reconnect-and-resume).
+                    // Nothing already queued goes out; the run ends with one Final{ABORTED}.
                     self.sent.insert(r.clone(), self.ctx.outboxes.last_seq(&r));
                     self.ctx.outboxes.mark_dropped(&r);
-                    self.ctx.pool.drop_run(&r);
+                    self.ctx.pool.abort(&r);
                 }
             }
         }

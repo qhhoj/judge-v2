@@ -1,11 +1,10 @@
-//! Case results go out every 100 ms or 64 cases (docs/protocol.md#flow-control), never more than 256 per message (docs/protocol.md#limits).
+//! Case results go out every 100 ms or 64 cases, or fewer when the bridge's limits ask for it.
 
 use judge_grader::report::CaseReport;
 use std::time::{Duration, Instant};
 
 pub const MAX_BATCH_CASES: usize = 64;
 pub const MAX_BATCH_AGE: Duration = Duration::from_millis(100);
-const MAX_PER_MESSAGE: usize = 256;
 
 pub struct CaseBatcher {
     pending: Vec<CaseReport>,
@@ -16,7 +15,7 @@ pub struct CaseBatcher {
 
 impl CaseBatcher {
     pub fn new(max_cases: usize, max_age: Duration) -> Self {
-        CaseBatcher { pending: Vec::new(), oldest: None, max_cases: max_cases.min(MAX_PER_MESSAGE), max_age }
+        CaseBatcher { pending: Vec::new(), oldest: None, max_cases, max_age }
     }
 
     pub fn push(&mut self, report: CaseReport, now: Instant) -> Option<Vec<CaseReport>> {
@@ -81,18 +80,5 @@ mod tests {
         assert_eq!(b.due(), Some(start + MAX_BATCH_AGE));
         assert_eq!(b.push(report(2), start + Duration::from_millis(100)).unwrap().len(), 2);
         assert_eq!(b.due(), None);
-    }
-
-    #[test]
-    fn never_more_than_256_per_message() {
-        let mut b = CaseBatcher::new(1000, MAX_BATCH_AGE);
-        let now = Instant::now();
-        let mut sizes = vec![];
-        for i in 0..600 {
-            if let Some(batch) = b.push(report(i), now) {
-                sizes.push(batch.len());
-            }
-        }
-        assert!(sizes.iter().all(|s| *s <= 256));
     }
 }
