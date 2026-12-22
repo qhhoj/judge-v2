@@ -10,8 +10,8 @@
 //! rules compose.
 
 use crate::checkers::CheckOutcome;
-use crate::checkers::custom::{PartialPoints, PartialScale, checker_limits, helper_argv};
-use crate::checkers::report_window::REPORT_WINDOW;
+use crate::checkers::custom::{PartialPoints, PartialScale, checker_limits, finished_code, helper_argv};
+use crate::checkers::report_window::{End, REPORT_WINDOW, read_report};
 use crate::checkers::testlib;
 use crate::error::GradeError;
 use crate::languages::{Placeholders, expand};
@@ -176,11 +176,13 @@ fn decide(
         memory_kib: result.memory_kib,
         check: None,
     };
-    if solution_wins(&own.verdict, &interactor_verdict) && !interactor_failed(&interactor_verdict) {
+    let report = read_report(boxes.helper, MANAGER_STDERR, End::Tail);
+    if solution_wins(&own.verdict, &interactor_verdict, &report) && !interactor_failed(&interactor_verdict) {
         return Ok(own);
     }
+    let code = finished_code(&interactor_verdict, interactor.exit_code, "interactor")?;
     let scale = PartialScale { mode: x.partial, case_points: x.points };
-    let check = testlib_score(boxes.helper, &interactor_verdict, interactor.exit_code, scale)?;
+    let check = testlib_score(boxes.helper, &report, code, scale)?;
     Ok(Interactive { check: Some(check), ..own })
 }
 

@@ -60,7 +60,7 @@ impl Ended<'_> {
 
     /// testlib wrote this run's result: its stderr ends with testlib's own line about the result file.
     fn quit_by_testlib(&self) -> bool {
-        self.stderr.text.trim_end().ends_with(SEE_RESULT_FILE)
+        quit_by_testlib(self.stderr)
     }
 
     fn graded(&self, passed: bool, fraction: f64, message: &str) -> CheckOutcome {
@@ -80,6 +80,17 @@ impl Ended<'_> {
             jury_time_s: 0.0,
         }
     }
+}
+
+fn quit_by_testlib(stderr: &Report) -> bool {
+    stderr.text.trim_end().ends_with(SEE_RESULT_FILE)
+}
+
+/// Whether a non-zero exit is a verdict on what the program read: WA, points or `_pc(n)`. The codes 2, 4
+/// and 8 are not: testlib also exits with them when its input ended early.
+pub fn judged_the_run(code: i32, stderr: &Report) -> bool {
+    let partial = PC_BASE..=PC_BASE + PARTIALLY_CORRECT_SCALE as i32;
+    matches!(code, 1 | 7) || (partial.contains(&code) && quit_by_testlib(stderr))
 }
 
 /// The verdict is the exit code: 0 AC, 1 WA, 2 and 4 presentation error, 8 unexpected EOF (WA), 3 fail
