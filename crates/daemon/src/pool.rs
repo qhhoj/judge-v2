@@ -25,6 +25,8 @@ struct Running {
 struct Slot {
     tx: mpsc::UnboundedSender<SlotJob>,
     running: Arc<Mutex<Option<Running>>>,
+    /// The worker task is on a job; it outlasts `running`, which ends before the job's last message.
+    working: Arc<AtomicBool>,
 }
 
 pub struct Pool {
@@ -50,8 +52,9 @@ impl Pool {
         self.draining.load(Ordering::SeqCst)
     }
 
+    /// No slot is taken and no freed slot still has a result to send.
     pub fn idle(&self) -> bool {
-        self.busy() == 0
+        self.busy() == 0 && !self.slots.iter().any(|slot| slot.working.load(Ordering::SeqCst))
     }
 
     fn kill(&self, r: &AssignmentRef) {
@@ -114,15 +117,19 @@ impl Running {
 /// not when `process` returns; a job assigned meanwhile waits in the channel for the runner.
 fn spawn_slot(deps: Arc<WorkerDeps>, mut runner: Box<dyn Runner>) -> Slot {
     let (tx, mut rx) = mpsc::unbounded_channel::<SlotJob>();
+    let working = Arc::new(AtomicBool::new(false));
+    let on_a_job = working.clone();
     tokio::spawn(async move {
         while let Some(job) = rx.recv().await {
+            on_a_job.store(true, Ordering::SeqCst);
             runner = match job {
                 SlotJob::Run(job) => process(&deps, runner, job).await,
                 SlotJob::Generate(job) => process_generation(&deps, runner, job).await,
             };
+            on_a_job.store(false, Ordering::SeqCst);
         }
     });
-    Slot { tx, running: Arc::default() }
+    Slot { tx, running: Arc::default(), working }
 }
 
 /// Clears `running` only while it still holds `work` (a newer assignment may already sit there).

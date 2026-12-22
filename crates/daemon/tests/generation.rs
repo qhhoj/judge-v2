@@ -28,6 +28,8 @@ struct Link {
     sent: Mutex<Vec<JudgeMessage>>,
     live: String,
     fetch_hangs: bool,
+    /// Held by a test to keep `send` waiting.
+    send_gate: tokio::sync::Mutex<()>,
 }
 
 #[tonic::async_trait]
@@ -47,6 +49,7 @@ impl GenerationLink for Link {
     }
 
     async fn send(&self, ticket: &Ticket, message: JudgeMessage) -> Result<(), String> {
+        let _open = self.send_gate.lock().await;
         if ticket.session_id != self.live {
             return Err("the session has ended".into());
         }
@@ -104,8 +107,13 @@ struct World {
 
 fn world(runner: Generating, fetch_hangs: bool) -> World {
     let scratch = tempfile::tempdir().unwrap();
-    let link =
-        Arc::new(Link { events: Mutex::default(), sent: Mutex::default(), live: "s1".into(), fetch_hangs });
+    let link = Arc::new(Link {
+        events: Mutex::default(),
+        sent: Mutex::default(),
+        live: "s1".into(),
+        fetch_hangs,
+        send_gate: Default::default(),
+    });
     let outboxes = Arc::new(Outboxes::new(OUTBOX_WATERMARK));
     let deps = WorkerDeps {
         judge: "j1".into(),
@@ -167,6 +175,18 @@ async fn a_generation_fetches_generates_uploads_and_then_reports_done_with_its_s
     assert_eq!(w.pool.busy(), 0, "the slot is free when the bridge sees the result");
     assert_eq!(leftovers(&w), 0, "the bundle and the result zip are removed");
     assert!(w.outboxes.refs().is_empty(), "a generation has no outbox");
+}
+
+#[tokio::test]
+async fn a_stopping_judge_waits_until_the_result_is_sent() {
+    let w = world(generating(Ok(())), false);
+    let gate = w.link.send_gate.lock().await;
+    w.pool.generate(plan("g1"), "s1".into()).unwrap();
+    eventually(|| w.pool.busy() == 0).await;
+    assert!(!w.pool.idle(), "the slot is free, but the result has not gone out");
+    drop(gate);
+    eventually(|| w.pool.idle()).await;
+    assert_eq!(done(&w).len(), 1);
 }
 
 #[tokio::test]
@@ -353,6 +373,7 @@ async fn after_a_lost_session_every_slot_the_hello_advertises_takes_an_assign() 
         sent: Mutex::default(),
         live: "s1".into(),
         fetch_hangs: false,
+        send_gate: Default::default(),
     });
     let outboxes = Arc::new(Outboxes::new(OUTBOX_WATERMARK));
     let deps = WorkerDeps {
