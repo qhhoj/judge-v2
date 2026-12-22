@@ -114,7 +114,7 @@ pub struct Language {
     /// Flag that puts `/testlib` on the include path for checkers and interactors.
     #[serde(default)]
     pub testlib_flag: Option<String>,
-    /// stderr text of an uncaught exception: a non-zero exit carrying it is RTE, not IR (docs/grading.md#uncaught-exceptions).
+    /// stderr text of an uncaught exception: a non-zero exit carrying it is RTE, not IR.
     #[serde(default)]
     pub exception_marker: Option<String>,
     #[serde(default)]

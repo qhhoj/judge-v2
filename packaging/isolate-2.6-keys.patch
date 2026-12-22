@@ -1,5 +1,5 @@
 isolate 2.6 (commit 19ec4bd): the box syscall filter refuses add_key() and request_key() along with keyctl().
-Applied by DEPLOY.md step 2, packaging/Containerfile and the ci.yml isolate suite. GPL-2.0-or-later, as isolate.
+Applied by DEPLOY.md ("isolate"), packaging/Containerfile and the ci.yml isolate suite. GPL-2.0-or-later, as isolate.
 
 --- a/isolate.c
 +++ b/isolate.c

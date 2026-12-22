@@ -1,5 +1,5 @@
 //! Judge half of the backend-judge archive contract. `fixtures/judge-contract` is a copy of the backend's
-//! `libs/problems/src/judge-contract/fixtures` (CONTRIBUTING.md, "Backend contract fixtures"): crafted zips and
+//! `libs/problems/src/judge-contract/fixtures`: crafted zips and
 //! `backend.json`, what the backend's upload reader accepted and the bytes of each name a case may use. An archive
 //! the backend accepts must extract here to the same bytes under the same names; one it refuses must be refused
 //! here too, so the two readers never grade different files. `limits.json` holds the backend's archive caps.

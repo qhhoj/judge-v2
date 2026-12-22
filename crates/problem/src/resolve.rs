@@ -1,4 +1,4 @@
-//! Finds a problem's init.yml and case files for one assignment (docs/grading.md#caching-and-data-version).
+//! Finds a problem's init.yml and case files for one assignment.
 
 use crate::archive::{ZipLimits, extract_zip};
 use crate::code::problem_dir;
@@ -103,16 +103,21 @@ impl Resolver {
     /// None when the stamp moved while init.yml was read or the archive extracted; the work is discarded.
     fn attempt(&self, code: &str, dir: &Path, assigned: u64) -> Result<Option<ResolvedProblem>, DataError> {
         let version = wait_for_stamp(dir, assigned, &self.wait, self.stamps.as_ref())?;
-        let init = read_init(dir)?;
-        let problem = self.finish(code, dir, (version, init))?;
+        // An upload may have removed a file under this read, so its error waits for the check below too.
+        let read = read_init(dir).and_then(|init| {
+            let zip = archive_path(dir, &init)?;
+            let lease = zip.map(|zip| self.extracted(code, version, &zip)).transpose()?;
+            let files_dir = lease.as_ref().map_or(dir, |lease| lease.path()).to_path_buf();
+            Ok(ResolvedProblem { init, files_dir, data_dir: dir.into(), data_version_used: version, lease })
+        });
         // Marker, then stamp: an upload that began since the first read is seen by its marker, and one that
         // ends between the two checks has already written its new stamp (the uploader removes the marker last).
         let unchanged =
             !self.stamps.upload_in_progress(dir) && self.stamps.read(dir)?.unwrap_or(0) == version;
         if unchanged {
-            return Ok(Some(problem));
+            return read.map(Some);
         }
-        if let Some(lease) = problem.lease {
+        if let Some(lease) = read.ok().and_then(|problem| problem.lease) {
             let key = lease.key().to_string();
             drop(lease);
             self.cache.invalidate(&key);
@@ -120,32 +125,20 @@ impl Resolver {
         Ok(None)
     }
 
-    fn finish(
-        &self,
-        code: &str,
-        dir: &Path,
-        (version, init): (u64, InitYaml),
-    ) -> Result<ResolvedProblem, DataError> {
-        let data_dir = dir.to_path_buf();
-        let Some(archive) = init.archive.clone() else {
-            let files_dir = data_dir.clone();
-            return Ok(ResolvedProblem {
-                init,
-                files_dir,
-                data_dir,
-                data_version_used: version,
-                lease: None,
-            });
-        };
-        if !is_relative_name(&archive) || archive.contains('/') {
-            return Err(DataError::Archive(format!("bad archive name {archive:?}")));
-        }
-        let zip = dir.join(&archive);
-        let key = archive_key(code, version, &zip)?;
-        let lease = self.cache.get_or_build(&key, |into| extract_zip(&zip, into, &self.zip))?;
-        let files_dir = lease.path().to_path_buf();
-        Ok(ResolvedProblem { init, files_dir, data_dir, data_version_used: version, lease: Some(lease) })
+    /// The extracted copy of `zip`, leased from the cache.
+    fn extracted(&self, code: &str, version: u64, zip: &Path) -> Result<CacheLease, DataError> {
+        let key = archive_key(code, version, zip)?;
+        self.cache.get_or_build(&key, |into| extract_zip(zip, into, &self.zip))
     }
+}
+
+/// The archive init.yml names, directly in `dir`.
+fn archive_path(dir: &Path, init: &InitYaml) -> Result<Option<PathBuf>, DataError> {
+    let Some(archive) = &init.archive else { return Ok(None) };
+    if !is_relative_name(archive) || archive.contains('/') {
+        return Err(DataError::Archive(format!("bad archive name {archive:?}")));
+    }
+    Ok(Some(dir.join(archive)))
 }
 
 /// The cache key is `code/<version>-<archive identity>`. The identity (mtime, size, inode, ctime) keeps a
@@ -432,6 +425,32 @@ mod tests {
         let problem = scripted_problem(stamps.clone(), root.path(), cache.path()).resolve("sum", 4).unwrap();
         assert_eq!((problem.data_version_used, problem.init.test_cases.len()), (5, 2));
         assert_eq!(stamps.reads(), 4);
+    }
+
+    #[test]
+    fn a_file_an_upload_removed_during_the_read_is_a_retry_not_a_fault() {
+        for (removed, init) in [
+            ("t.zip", "archive: t.zip\ntest_cases:\n- {in: 1.in, out: 1.out, points: 1}\n".to_string()),
+            ("init.yml", init_with_cases(1)),
+        ] {
+            let (root, cache) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+            let dir = root.path().join("sum");
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("init.yml"), init).unwrap();
+            write_zip(&dir.join("t.zip"), b"old\n");
+            set_stamp(&dir, 4);
+            // Steps 1-2 are the wait (stamp, marker); the upload starts right after them.
+            let hook = move |step: usize, after: bool| {
+                if (step, after) == (2, true) {
+                    std::fs::write(dir.join(WRITING_MARKER), "").unwrap();
+                    std::fs::remove_file(dir.join(removed)).unwrap();
+                }
+            };
+            let stamps = Arc::new(Stepped { steps: Default::default(), hook: Box::new(hook) });
+            let resolver = Resolver { stamps, ..resolver(root.path(), cache.path()) };
+            let error = resolver.resolve("sum", 4).unwrap_err();
+            assert_eq!(error, DataError::Unavailable { assigned: 4, found: Some(4) }, "{removed}");
+        }
     }
 
     #[test]

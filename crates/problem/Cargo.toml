@@ -13,9 +13,6 @@ serde.workspace = true
 serde_norway.workspace = true
 thiserror.workspace = true
 zip.workspace = true
-sha2.workspace = true
-hex.workspace = true
-regex.workspace = true
 libc.workspace = true
 
 [dev-dependencies]

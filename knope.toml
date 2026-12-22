@@ -26,13 +26,5 @@ command = "git add -A && git commit -m \"chore: release $version\""
 shell = true # `&&` and the quoted message need a shell
 variables = { "$version" = "Version" }
 
-[[workflows]]
-name = "tag"
-
-[[workflows.steps]]
-type = "Command"
-command = "git tag v$version" # local only, never pushed
-variables = { "$version" = "Version" }
-
 [changes]
 ignore_conventional_commits = true # bumps come from change files only

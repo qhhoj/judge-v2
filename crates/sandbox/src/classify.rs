@@ -1,4 +1,4 @@
-//! isolate meta → run verdict (docs/grading.md#verdict-rules).
+//! isolate meta → run verdict.
 
 use crate::meta::{MemoryCount, Meta};
 use crate::spec::{Limits, whole_ms};

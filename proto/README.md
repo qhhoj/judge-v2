@@ -1,7 +1,7 @@
 # The judge-bridge protocol
 
-`qhhoj/judge/v1/judge.proto` is the contract (package `qhhoj.judge.v1`); its field comments are the reference. The
-behaviour around it (sessions, resume, delivery, limits) is [docs/protocol.md](../docs/protocol.md).
+`qhhoj/judge/v1/judge.proto` is the contract (package `qhhoj.judge.v1`); its field comments are the reference. The rules that
+both sides keep are below.
 
 ## Read scenario 11 first
 
@@ -28,7 +28,23 @@ judge                                   bridge
 - Reconnect: the judge sends the same `Hello` with `in_flight` set; `Welcome.resume` answers `CONTINUE(from_seq)` or `DROP`
   per assignment. Scenarios 18 to 20, 24 and 31 show it.
 - A source too large for `Assign` (an OUTPUT zip) comes through `FetchSource` (scenario 32).
-- Test generation (`GenerateTests` and its calls) is described in the README section "Test generation".
+- Test generation (`GenerateTests` and its calls) holds one slot like a run, but ends with its session: it is never resumed.
+
+## Rules that both sides keep
+
+- **Connect:** the judge dials the bridge over TLS and sends its name and key as `x-judge-name` and `x-judge-key`. `Hello` comes
+  first, within 15 seconds. A second connection with the same name replaces the first.
+- **Credit:** the bridge never has more assignments open than the judge has slots. One more is refused with `SLOTS_FULL`.
+- **Delivery:** the judge keeps each message until it is acknowledged and sends it again after a reconnect. The bridge writes a
+  message only when its `generation` is current and its `seq` is the next one, so each message counts once.
+- **Final:** it is acknowledged only after the result and the follow-up job are stored.
+- **Lost connection:** the judge keeps grading, and the bridge holds the assignment for 30 seconds. After that, the submission
+  goes back to the queue once. A second loss is an internal error.
+- **Stopped run:** every run that the judge stops ends with `Final{ABORTED}`. Its slot counts as busy until then.
+- **Refused run:** `Final{RETRY}` puts the submission back. `UNSUPPORTED` means that this judge cannot grade the problem;
+  `DATA_UNAVAILABLE`, `RUNTIME_MISSING` and `SANDBOX_FAILURE` are tried again later; no reason counts as a failure, and the third
+  failure is an internal error.
+- **Limits:** `Welcome.limits` can lower the judge's own limits, never raise them.
 
 ## Scenarios
 

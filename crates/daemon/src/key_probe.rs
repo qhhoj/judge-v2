@@ -1,5 +1,5 @@
 //! The start check that isolate refuses the key syscalls in a box: `add_key` and `request_key` as well
-//! as `keyctl`, as isolate built with `packaging/isolate-2.6-keys.patch` does (DEPLOY.md step 2). One
+//! as `keyctl`, as isolate built with `packaging/isolate-2.6-keys.patch` does. One
 //! run of this binary's hidden `key-probe` command in the probe box asks for a key and prints what the
 //! kernel answered.
 
@@ -41,10 +41,10 @@ fn verdict(answer: &str) -> anyhow::Result<()> {
         answer if refused.iter().any(|r| r == answer) => Ok(()),
         ADDED => anyhow::bail!(
             "a box may add kernel keys: isolate is built without packaging/isolate-2.6-keys.patch. \
-             Rebuild it with the patch (DEPLOY.md step 2) and run check-config again"
+             Rebuild it with the patch (DEPLOY.md, \"isolate\") and run check-config again"
         ),
         other => anyhow::bail!(
-            "the key probe in a box answered {other:?}, not \"errno {}\": check isolate and DEPLOY.md step 2",
+            "the key probe in a box answered {other:?}, not \"errno {}\": check isolate (DEPLOY.md, \"isolate\")",
             libc::ENOSYS
         ),
     }

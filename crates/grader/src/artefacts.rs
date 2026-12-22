@@ -1,4 +1,4 @@
-//! Checkers and interactors compiled once per content hash (docs/grading.md#caching-and-data-version).
+//! Checkers and interactors compiled once per content hash.
 //! The sources are problem-author code: they are compiled inside a box and only ever run in one.
 
 use crate::checkers::testlib::TESTSYS_DEFINE;

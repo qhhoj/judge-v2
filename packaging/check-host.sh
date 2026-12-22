@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# packaging/check-host.sh: verifies a judge host against DEPLOY.md (and the site RUNBOOK "Judge hosts" section).
+# packaging/check-host.sh: verifies a judge host against DEPLOY.md.
 # Usage: check-host.sh [--bridge HOST:PORT --server-name NAME]
 # Env: CHECK_ROOT (default /), CHECK_SKIP_COMMANDS=1 (file checks only), CHECK_KEY_OWNER (default 0),
 #      CHECK_FIXTURES (a directory holding saved `isolate-check-environment` and `nft-output` outputs).
@@ -109,7 +109,7 @@ output_of() { # <fixture name> <command...>
   # would otherwise turn every caller's `!` into a pass): only its output is parsed.
   if [ -n "${CHECK_FIXTURES:-}" ]; then cat "$CHECK_FIXTURES/$name"; else "$@" 2>&1 || true; fi
 }
-# isolate's check fails on ASLR=2 by design; that line is the one accepted waiver (RUNBOOK "Judge hosts" step 1).
+# isolate's check fails on ASLR=2 by design; that line is the one accepted waiver.
 # Its output is coloured (`ESC[31mFAIL`): the escapes are stripped first, or no word boundary precedes the verdict.
 # A missing tool ("command not found") or an empty report has no `Checking for` line and fails too.
 isolate_env_clean() {

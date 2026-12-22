@@ -1,4 +1,4 @@
-//! JSON lines to stdout; journald stores them (docs/operations.md#logs).
+//! The daemon logs JSON lines to stdout, which journald stores. A command run by hand logs plain lines to stderr.
 
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::fmt::MakeWriter;
@@ -23,4 +23,14 @@ pub fn init(judge_name: &str) {
     if tracing::subscriber::set_global_default(subscriber).is_ok() {
         tracing::info!(judge = judge_name, version = env!("CARGO_PKG_VERSION"), "qhhoj-judge starting");
     }
+}
+
+/// For the commands that a person runs: warnings to stderr, because stdout is the result.
+pub fn init_for_terminal() {
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn"));
+    let _ = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_ansi(false)
+        .with_writer(std::io::stderr)
+        .try_init();
 }

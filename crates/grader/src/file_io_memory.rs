@@ -1,4 +1,4 @@
-//! The memory of a `file_io` run (docs/grading.md, memory).
+//! The memory of a `file_io` run.
 //!
 //! A `file_io` program writes its answer to a box file, and the page cache of that file is charged to the run's
 //! cgroup: an honest 64 MiB answer would add 64 MiB to `memory.peak`. The judge subtracts it, but never more

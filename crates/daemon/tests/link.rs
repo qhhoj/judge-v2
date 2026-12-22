@@ -3,7 +3,7 @@ use judge_daemon::config::parse;
 use judge_daemon::link::{CLOSE, Connection, LinkContext, SlotPool, SlotsFull, run_link};
 use judge_daemon::metrics::Metrics;
 use judge_daemon::outbox::{AssignmentRef, Body, OUTBOX_WATERMARK, Outboxes};
-use judge_daemon::wire::{Assignment, HelloInfo, seq_of};
+use judge_daemon::wire::{Assignment, HelloInfo};
 use judge_grader::generate::GenerationPlan;
 use judge_proto::v1::{self, BridgeMessage, bridge_message, judge_message};
 use std::sync::atomic::Ordering;
@@ -11,6 +11,19 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use support::fake_bridge::{eventually, start};
 use tokio::sync::{RwLock, watch};
+
+/// The sequence number of a run's message; None for one that belongs to no run.
+fn seq_of(message: &v1::JudgeMessage) -> Option<u32> {
+    use judge_message::Body as J;
+    match message.body.as_ref()? {
+        J::Accepted(m) => Some(m.seq),
+        J::Compiled(m) => Some(m.seq),
+        J::Started(m) => Some(m.seq),
+        J::Cases(m) => Some(m.seq),
+        J::Final(m) => Some(m.seq),
+        _ => None,
+    }
+}
 
 #[derive(Default)]
 struct FakePool {
@@ -28,9 +41,6 @@ impl SlotPool for FakePool {
     }
     fn abort(&self, r: &AssignmentRef) {
         self.events.lock().unwrap().push(format!("abort {}", r.submission_id));
-    }
-    fn drop_run(&self, r: &AssignmentRef) {
-        self.events.lock().unwrap().push(format!("drop {}", r.submission_id));
     }
     fn generate(&self, plan: GenerationPlan, session_id: String) -> Result<(), SlotsFull> {
         if self.full {
@@ -61,6 +71,7 @@ struct Harness {
     stop: watch::Sender<bool>,
     drain: watch::Sender<bool>,
     connection: Arc<RwLock<Option<Connection>>>,
+    metrics: Arc<Metrics>,
     _key: tempfile::TempDir,
 }
 
@@ -77,6 +88,7 @@ async fn harness(full: bool) -> Harness {
     let (stop, stop_rx) = watch::channel(false);
     let (drain, drain_rx) = watch::channel(false);
     let connection: Arc<RwLock<Option<Connection>>> = Default::default();
+    let metrics = Arc::new(Metrics::new());
     let ctx = LinkContext {
         config: Arc::new(config),
         outboxes: outboxes.clone(),
@@ -88,11 +100,11 @@ async fn harness(full: bool) -> Harness {
             features: vec![],
         },
         connection: connection.clone(),
-        metrics: Arc::new(Metrics::new()),
+        metrics: metrics.clone(),
         draining: drain_rx,
     };
     let link = tokio::spawn(run_link(ctx, stop_rx));
-    Harness { link, bridge, outboxes, pool, stop, drain, connection, _key: key }
+    Harness { link, bridge, outboxes, pool, stop, drain, connection, metrics, _key: key }
 }
 
 fn welcome(resume: Vec<v1::Resume>) -> BridgeMessage {
@@ -200,6 +212,18 @@ fn finals(messages: &[v1::JudgeMessage], id: &str) -> Vec<(u32, i32)> {
 }
 
 #[tokio::test]
+async fn a_lost_session_counts_as_a_reconnect_and_a_stop_does_not() {
+    let h = harness(false).await;
+    eventually(|| h.bridge.session_count() == 1).await;
+    h.bridge.hang_up(0);
+    eventually(|| h.bridge.session_count() == 2).await;
+    assert_eq!(h.metrics.reconnects.get(), 1);
+    h.stop.send(true).unwrap();
+    h.link.await.unwrap();
+    assert_eq!(h.metrics.reconnects.get(), 1);
+}
+
+#[tokio::test]
 async fn a_dropped_ref_ends_with_one_final_aborted_and_leaves_no_outbox() {
     let h = harness(false).await;
     eventually(|| h.bridge.session_count() == 1).await;
@@ -211,7 +235,7 @@ async fn a_dropped_ref_ends_with_one_final_aborted_and_leaves_no_outbox() {
     h.bridge.hang_up(0);
     eventually(|| h.bridge.session_count() == 2).await;
     h.bridge.send(1, welcome(vec![]));
-    eventually(|| h.pool.events.lock().unwrap().contains(&"drop live".to_string())).await;
+    eventually(|| h.pool.events.lock().unwrap().contains(&"abort live".to_string())).await;
     // The live run's worker reports once more, then finishes: only its Final goes out, as ABORTED.
     h.outboxes.push(&r("live"), Body::Compiled { log: String::new() });
     h.outboxes.push(&r("live"), graded());
@@ -386,7 +410,7 @@ async fn after_stop_the_session_starts_no_run_and_no_generation() {
     assert_eq!(*h.pool.events.lock().unwrap(), ["abort marker", "cancel all generations"]);
 }
 
-/// Issue #94: drain and stop at once on an idle session; Draining still reaches the bridge before our end.
+/// Drain and stop at once on an idle session: Draining still reaches the bridge before our end.
 #[tokio::test]
 async fn drain_then_stop_on_an_idle_session_sends_draining_before_our_end() {
     let h = harness(false).await;

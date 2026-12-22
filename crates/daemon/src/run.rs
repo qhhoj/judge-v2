@@ -1,4 +1,4 @@
-//! Wires the daemon together (docs/architecture.md): config → logs → languages this host can run → fresh cache
+//! Wires the daemon together: config → logs → languages this host can run → fresh cache
 //! dirs → owned boxes cleaned → workers → metrics → link; on SIGTERM or SIGINT it drains and stops.
 
 use crate::config::{Config, load};
@@ -100,7 +100,7 @@ fn checked_sandbox(config: &Config, probe_box: u32) -> anyhow::Result<(SandboxCo
 const CORE_PATTERN: &str = "/proc/sys/kernel/core_pattern";
 
 /// Refuses a `pattern` that hands cores to a host program, unless `allowed` (dev and test stacks): a program
-/// that crashes in a box must start nothing outside it (DEPLOY.md step 1 sets `kernel.core_pattern = core`).
+/// that crashes in a box must start nothing outside it.
 fn check_core_pattern(pattern: &str, allowed: bool) -> anyhow::Result<()> {
     let pattern = pattern.trim();
     match (pattern.starts_with('|'), allowed) {
@@ -114,7 +114,7 @@ fn check_core_pattern(pattern: &str, allowed: bool) -> anyhow::Result<()> {
         }
         (true, false) => anyhow::bail!(
             "kernel.core_pattern is {pattern:?}: it hands the core of every crash in a box to a host program. \
-             Set kernel.core_pattern = core (DEPLOY.md step 1)"
+             Set kernel.core_pattern = core (DEPLOY.md, \"Kernel\")"
         ),
     }
 }
@@ -319,7 +319,6 @@ pub async fn run_until(config: Arc<Config>, shutdown: impl Future<Output = ()>) 
     let link = tokio::spawn(run_link(ctx, stop));
     shutdown.await;
     tracing::info!(judge = %config.name, "draining");
-    daemon.pool.set_draining();
     let _ = draining_tx.send(true);
     let (pool, outboxes) = (daemon.pool, daemon.outboxes);
     let idle = || pool.idle() && outboxes.refs().is_empty();

@@ -1,4 +1,4 @@
-//! One case of the solution in a fresh box (every run starts from a fresh `--init`, docs/grading.md#box-lifecycle).
+//! One case of the solution in a fresh box (every run starts from a fresh `--init`).
 
 use crate::error::GradeError;
 use crate::file_io::SolutionFileIo;
@@ -8,11 +8,12 @@ use crate::program::Program;
 use judge_problem::init::is_plain_box_name;
 use judge_sandbox::classify::{OutputUse, RunVerdict, classify};
 use judge_sandbox::drain::{Drained, Keep};
+use judge_sandbox::error::SandboxError;
 use judge_sandbox::meta::{MemoryCount, Meta};
 use judge_sandbox::pinned_input::PinnedInput;
 use judge_sandbox::sealed_input::sealed_copy;
 use judge_sandbox::spec::{Limits, RunSpec, Stdio, TMP_IN_MEMORY};
-use judge_sandbox::{Drains, IsolateBox, Room};
+use judge_sandbox::{Drains, IsolateBox, Room, RunIo};
 use std::fs::File;
 use std::io::Read;
 use std::os::fd::AsRawFd;
@@ -189,14 +190,8 @@ fn stage(
 }
 
 /// The file I/O output's box file: the one of that name in any letter case.
-fn found_output(sandbox: &IsolateBox, name: &str) -> String {
-    sandbox.find_ignoring_case(name).ok().flatten().unwrap_or_else(|| name.to_string())
-}
-
-/// The output: the drained stdout, or with file I/O the box file of that name in any letter case.
-fn output_bytes(sandbox: &IsolateBox, output_file: Option<&str>, stdout: Drained, cap: u64) -> Vec<u8> {
-    let Some(name) = output_file else { return stdout.kept };
-    sandbox.read_output(&found_output(sandbox, name), cap + 1).unwrap_or_default()
+fn found_output(sandbox: &IsolateBox, name: &str) -> Result<String, SandboxError> {
+    Ok(sandbox.find_ignoring_case(name)?.unwrap_or_else(|| name.to_string()))
 }
 
 pub fn run_case(
@@ -219,14 +214,19 @@ pub fn run_case(
     // With file I/O the judge holds the input's pages and samples the box's memory (`file_io_memory`).
     let pin = output_file.as_ref().and_then(|_| PinnedInput::new(&staged));
     let spec = run_spec(runnable, layout, io.output_cap);
-    let mut run = sandbox.run_drained(&spec, stdin, (drains, output_file.is_some()))?;
+    let mut run =
+        sandbox.run_drained(&spec, RunIo { stdin, drains, sample_memory: output_file.is_some() })?;
     drop(pin);
-    if let (Some(name), Some(sample)) = (output_file.as_deref(), run.memory) {
-        let out_kib = file_io_memory::output_kib(sandbox, &found_output(sandbox, name));
+    let found = output_file.map(|name| found_output(sandbox, &name)).transpose()?;
+    if let (Some(found), Some(sample)) = (&found, run.memory) {
+        let out_kib = file_io_memory::output_kib(sandbox, found);
         file_io_memory::apply(&mut run.meta, sample, out_kib);
     }
     let cut = run.stdout.cut || run.stderr.cut;
-    let written = output_bytes(sandbox, output_file.as_deref(), run.stdout, io.output_cap);
+    let written = match &found {
+        Some(found) => sandbox.read_output_if_left(found, io.output_cap + 1)?,
+        None => run.stdout.kept,
+    };
     std::fs::write(output, &written)?;
     let output_len = written.len() as u64;
     let usage = OutputUse { written: output_len, cap: io.output_cap, cut, memory: MemoryCount::CgroupPeak };
@@ -252,7 +252,7 @@ pub(crate) fn reported_memory(meta: &Meta, verdict: &RunVerdict) -> u64 {
 }
 
 /// JVM OutOfMemoryError → MLE; an uncaught exception (the language's marker on stderr) → RTE named by
-/// the exception (DMOJ reports these as RTE, not IR; docs/grading.md#uncaught-exceptions). `stderr` is what
+/// the exception (DMOJ reports these as RTE, not IR). `stderr` is what
 /// was kept of the run's stderr (`STDERR_KEEP`): the last 64 KiB of its first 16 MiB.
 pub(crate) fn refine(verdict: RunVerdict, program: &Program, stderr: &Drained) -> RunVerdict {
     if !matches!(verdict, RunVerdict::Rte { .. } | RunVerdict::Ir { .. }) || !keeps_stderr(program) {
@@ -278,9 +278,8 @@ fn clip(text: &str) -> String {
     text[..end].to_string()
 }
 
-/// Names the uncaught exception when stderr carries the language's marker, else None. `style` says where
-/// the name is (`ExceptionStyle`); only the traceback nearest the end counts for the header styles, so
-/// text printed before it (warnings, debug output) is ignored.
+/// Names the uncaught exception when stderr carries the language's marker, else None. `LastLine` reads
+/// the last marker, the other styles the first, so text the program printed itself may be named.
 pub fn exception_reason(stderr: &str, marker: &str, style: ExceptionStyle) -> Option<String> {
     let lines: Vec<&str> = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     let reason = match style {

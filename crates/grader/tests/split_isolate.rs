@@ -4,7 +4,7 @@
 //! (over callbacks, refreshed `const&` returns of distinct objects and every grammar type, under C++03 and
 //! C++17), that the contestant box holds only the contestant's program, that every verdict goes to the side
 //! whose CPU or memory caused it, and that the jury build is never cached when it fails. Box offsets 0-9 (two
-//! boxes per `bench`; the tests run one at a time). Run under `flock -o` (CONTRIBUTING.md); a channel run
+//! boxes per `bench`; the tests run one at a time). Run under `flock -o`; a channel run
 //! refuses to start while the test process holds an inheritable fd.
 mod common;
 

@@ -70,6 +70,9 @@ fn daemon(config: &std::path::Path) -> anyhow::Result<bool> {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    if cli.command.is_some() {
+        judge_daemon::logging::init_for_terminal();
+    }
     exit(match cli.command {
         Some(Command::Run(args)) => run_cmd::run(args).or_else(report_failure),
         Some(Command::Generate(args)) => generate_cmd::generate(args).or_else(report_failure),

@@ -1,9 +1,9 @@
-//! TLE re-run (COR-48, docs/grading.md#tle-re-run): a case that ends TLE on its own, under the hard cap, is
+//! TLE re-run: a case that ends TLE on its own, under the hard cap, is
 //! judged once more while it holds the host alone (`RunGate::exclusive`), and that second result is the case's.
 //! CPU time under load is not the program's own: other slots share the cache and memory bandwidth (x1.46 for
 //! cache-bound code measured on production with 4 slots busy), so a TLE under load may be an AC alone.
 //!
-//! A TLE the wall clock ended, its CPU time within the limit (#95), is judged again alone too: a program blocked
+//! A TLE the wall clock ended, its CPU time within the limit, is judged again alone too: a program blocked
 //! on a busy shared disk accrues wall time but no CPU. One that sleeps or blocks on its own times out again, so
 //! it stays TLE after one extra run. Such a TLE is reported with the feedback `wall time` (`WALL_TIME`). A
 //! signal from inside the box can be forged, so a count caps these: at most `MAX_WALL_RERUNS` per submission,

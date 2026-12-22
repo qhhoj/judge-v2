@@ -1,4 +1,4 @@
-//! N slots, one worker task per slot (docs/architecture.md; the bridge sends at most `slots` assignments, docs/protocol.md#flow-control).
+//! N slots, one worker task per slot; the bridge sends at most `slots` assignments.
 
 use crate::generation::{GenerationAssignment, process_generation};
 use crate::link::{SlotPool, SlotsFull};
@@ -25,37 +25,25 @@ struct Running {
 struct Slot {
     tx: mpsc::UnboundedSender<SlotJob>,
     running: Arc<Mutex<Option<Running>>>,
+    /// The worker task is on a job; it outlasts `running`, which ends before the job's last message.
+    working: Arc<AtomicBool>,
 }
 
 pub struct Pool {
     slots: Vec<Slot>,
     outboxes: Arc<Outboxes>,
-    draining: AtomicBool,
 }
 
 impl Pool {
     pub fn start(deps: Arc<WorkerDeps>, runners: Vec<Box<dyn Runner>>) -> Arc<Pool> {
         let outboxes = deps.outboxes.clone();
         let slots = runners.into_iter().map(|runner| spawn_slot(deps.clone(), runner)).collect();
-        Arc::new(Pool { slots, outboxes, draining: AtomicBool::new(false) })
+        Arc::new(Pool { slots, outboxes })
     }
 
-    /// Informational: the bridge stops assigning once it sees `Draining`, and an Assign that crossed
-    /// that message is still accepted while a slot is free (docs/operations.md#drain).
-    pub fn set_draining(&self) {
-        self.draining.store(true, Ordering::SeqCst);
-    }
-
-    pub fn is_draining(&self) -> bool {
-        self.draining.load(Ordering::SeqCst)
-    }
-
+    /// No slot is taken and no freed slot still has a result to send.
     pub fn idle(&self) -> bool {
-        self.busy() == 0
-    }
-
-    fn kill(&self, r: &AssignmentRef) {
-        self.abort_where(|work| work == &Work::Run(r.clone()));
+        self.busy() == 0 && !self.slots.iter().any(|slot| slot.working.load(Ordering::SeqCst))
     }
 
     fn abort_where(&self, matching: impl Fn(&Work) -> bool) {
@@ -114,15 +102,19 @@ impl Running {
 /// not when `process` returns; a job assigned meanwhile waits in the channel for the runner.
 fn spawn_slot(deps: Arc<WorkerDeps>, mut runner: Box<dyn Runner>) -> Slot {
     let (tx, mut rx) = mpsc::unbounded_channel::<SlotJob>();
+    let working = Arc::new(AtomicBool::new(false));
+    let on_a_job = working.clone();
     tokio::spawn(async move {
         while let Some(job) = rx.recv().await {
+            on_a_job.store(true, Ordering::SeqCst);
             runner = match job {
                 SlotJob::Run(job) => process(&deps, runner, job).await,
                 SlotJob::Generate(job) => process_generation(&deps, runner, job).await,
             };
+            on_a_job.store(false, Ordering::SeqCst);
         }
     });
-    Slot { tx, running: Arc::default() }
+    Slot { tx, running: Arc::default(), working }
 }
 
 /// Clears `running` only while it still holds `work` (a newer assignment may already sit there).
@@ -137,7 +129,7 @@ fn release(running: &Arc<Mutex<Option<Running>>>, work: &Work) -> Release {
 }
 
 impl SlotPool for Pool {
-    /// Refuses only when no slot is free; draining does not refuse (docs/operations.md#drain).
+    /// Refuses only when no slot is free: an Assign that crossed our `Draining` still runs.
     /// A repeated Assign for a ref this judge already holds is ignored: a second run would reset its outbox.
     fn assign(&self, assignment: Assignment) -> Result<(), SlotsFull> {
         if self.outboxes.contains(&assignment.r) {
@@ -172,12 +164,7 @@ impl SlotPool for Pool {
     }
 
     fn abort(&self, r: &AssignmentRef) {
-        self.kill(r);
-    }
-
-    /// Resume `DROP`: killed like `abort`; the link has marked the outbox, so only `Final{ABORTED}` goes out.
-    fn drop_run(&self, r: &AssignmentRef) {
-        self.kill(r);
+        self.abort_where(|work| work == &Work::Run(r.clone()));
     }
 
     fn busy(&self) -> u32 {

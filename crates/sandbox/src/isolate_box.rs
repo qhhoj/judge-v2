@@ -1,4 +1,4 @@
-//! One isolate box. Every run starts from a fresh `--init`, so no run sees another's files (docs/grading.md#box-lifecycle).
+//! One isolate box. Every run starts from a fresh `--init`, so no run sees another's files.
 //! A channel run (`command_with_channel`) is the only way fds above 2 reach a box.
 
 use crate::drain::{Drain, Drained, Keep};
@@ -77,18 +77,15 @@ impl Default for SandboxConfig {
 }
 
 /// The three channel fds a box receives, in box fd order: 3 = what the peer writes (read end), 4 = what the
-/// peer reads (write end), 5 = the shared memory of a ring channel (read-write; `/dev/null` for plain pipes).
-/// In a ring channel fds 3 and 4 are doorbells; in a pipe channel they carry the frames.
+/// peer reads (write end), 5 = unused (`/dev/null`).
 pub struct ChannelFds {
     pub from_peer: OwnedFd,
     pub to_peer: OwnedFd,
-    pub shared: OwnedFd,
+    pub spare: OwnedFd,
 }
 
-/// The mover: the command starts with the channel fds as its 0/1/2, moves them to 3/4/5 by duplication (so fd 5
-/// keeps the shared memory's read-write mode; reopening it by path would fail on its 0600 mode), points 0/1/2 at
-/// /dev/null, then execs the isolate command line. isolate's own `--stdin/--stdout/--stderr` give the program
-/// its stdio.
+/// The mover: the command starts with the channel fds as its 0/1/2, duplicates them to 3/4/5, points 0/1/2 at
+/// /dev/null, then execs isolate, whose own `--stdin/--stdout/--stderr` give the program its stdio.
 const CHANNEL_MOVER: &str = r#"exec 3<&0 4>&1 5<&2 </dev/null >/dev/null 2>/dev/null; exec "$@""#;
 
 pub struct IsolateBox {
@@ -264,12 +261,13 @@ impl IsolateBox {
         write_new(&self.box_path(name)?, &mut &bytes[..], 0o644)
     }
 
-    /// Like `put_bytes`, but mode 0666: a file the box uid writes in place (the session page).
+    /// Like `put_bytes`, but mode 0666: a file the box uid writes in place.
     pub fn put_writable(&self, name: &str, bytes: &[u8]) -> Result<(), SandboxError> {
         write_new(&self.box_path(name)?, &mut &bytes[..], 0o666)
     }
 
-    /// Opens a regular file the program left in the box for reading. A symlink is refused.
+    /// Opens a regular file the program left in the box for reading. `BadName` when there is none of that name
+    /// (absent, a symlink, not a regular file, not readable); any other error is the host's.
     pub fn open_output(&self, name: &str) -> Result<File, SandboxError> {
         let path = self.box_path(name)?;
         // O_NOFOLLOW refuses a symlink, O_NONBLOCK keeps a FIFO from hanging the open.
@@ -277,11 +275,29 @@ impl IsolateBox {
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(path)
-            .map_err(|_| SandboxError::BadName(name.to_string()))?;
+            .map_err(|error| {
+                if no_such_output(&error) { SandboxError::BadName(name.into()) } else { error.into() }
+            })?;
         if !file.metadata()?.is_file() {
             return Err(SandboxError::BadName(name.to_string()));
         }
         Ok(file)
+    }
+
+    /// `open_output`, with None for a file the program did not leave.
+    pub fn open_output_if_left(&self, name: &str) -> Result<Option<File>, SandboxError> {
+        match self.open_output(name) {
+            Err(SandboxError::BadName(_)) => Ok(None),
+            opened => opened.map(Some),
+        }
+    }
+
+    /// `read_output`, empty for a file the program did not leave.
+    pub fn read_output_if_left(&self, name: &str, cap: u64) -> Result<Vec<u8>, SandboxError> {
+        match self.read_output(name, cap) {
+            Err(SandboxError::BadName(_)) => Ok(Vec::new()),
+            read => read,
+        }
     }
 
     /// Gives the box file `existing` a second name (a symlink itself, never its target). Returns false, changing
@@ -376,7 +392,7 @@ impl IsolateBox {
         command
             .stdin(Stdio::from(fds.from_peer))
             .stdout(Stdio::from(fds.to_peer))
-            .stderr(Stdio::from(fds.shared));
+            .stderr(Stdio::from(fds.spare));
         own_session_keyring(&mut command);
         Ok(command)
     }
@@ -408,15 +424,12 @@ impl IsolateBox {
         self.run_with(spec, [Stdio::null(), Stdio::null(), Stdio::null()])
     }
 
-    /// One run whose stdin, when given, is `stdin` (a `sealed_input` copy) and whose stdout and stderr, as
-    /// `drains` asks, are pipes the judge reads (`drain`), each held to the spec's file size limit. A stream
-    /// given here must not also be redirected by the spec's stdio. With `sample_memory`, the box cgroup's
-    /// `memory.stat` is read while the run is live and once after it (`memory_sampler`).
+    /// One run whose streams are the judge's as `io` asks, each drained one held to the spec's file size limit.
+    /// A stream given there must not also be redirected by the spec's stdio.
     pub fn run_drained(
         &mut self,
         spec: &RunSpec,
-        stdin: Option<File>,
-        (drains, sample_memory): (Drains, bool),
+        RunIo { stdin, drains, sample_memory }: RunIo,
     ) -> Result<DrainedRun, SandboxError> {
         let stdio = &spec.stdio;
         let given = [stdin.is_some(), drains.stdout.is_some(), drains.stderr.is_some()];
@@ -475,6 +488,16 @@ pub struct Drains {
     pub stderr: Option<Keep>,
 }
 
+/// What the judge itself gives to and takes from a run (`IsolateBox::run_drained`).
+#[derive(Debug, Default)]
+pub struct RunIo {
+    /// A `sealed_input` copy; None is an empty stdin, or the one the spec names.
+    pub stdin: Option<File>,
+    pub drains: Drains,
+    /// Read the box cgroup's `memory.stat` while the run is live and once after it (`memory_sampler`).
+    pub sample_memory: bool,
+}
+
 /// A drained run: its meta file and what was kept of each stream (empty for one not drained).
 #[derive(Debug)]
 pub struct DrainedRun {
@@ -518,6 +541,15 @@ fn write_new(target: &Path, from: &mut impl Read, mode: u32) -> Result<(), Sandb
     std::io::copy(from, &mut file)?;
     file.set_permissions(std::fs::Permissions::from_mode(mode))?;
     Ok(())
+}
+
+/// Whether opening a box file failed for what the program left there, not for the host: nothing of that name
+/// (or a name no file can have), a symlink, a socket, or a mode that keeps the judge out.
+fn no_such_output(error: &std::io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(libc::ENOENT | libc::ENAMETOOLONG | libc::ELOOP | libc::ENXIO | libc::EACCES)
+    )
 }
 
 /// Copies a program snapshot, keeping permission bits. Symlinks are refused.
@@ -617,6 +649,27 @@ if [ -e "$d/empty-meta" ]; then for a in "$@"; do case "$a" in --meta=*) : > "${
 
     fn calls(dir: &Path) -> Vec<String> {
         std::fs::read_to_string(dir.join("calls")).unwrap().lines().map(String::from).collect()
+    }
+
+    #[test]
+    fn an_output_the_program_did_not_leave_is_told_apart_from_a_host_error() {
+        let _serial = serial();
+        let dir = tempfile::tempdir().unwrap();
+        let b = IsolateBox::open(&fake_isolate(dir.path(), None), 7, None).unwrap();
+        std::os::unix::fs::symlink("/etc/hostname", b.dir().join("link")).unwrap();
+        std::os::unix::fs::symlink("loop", b.dir().join("loop")).unwrap();
+        std::fs::create_dir(b.dir().join("directory")).unwrap();
+        let _socket = std::os::unix::net::UnixListener::bind(b.dir().join("socket")).unwrap();
+        let too_long = "x".repeat(300);
+        for name in ["missing", "link", "loop", "directory", "socket", &too_long] {
+            assert!(matches!(b.open_output_if_left(name), Ok(None)), "{name}");
+            assert_eq!(b.read_output_if_left(name, 10), Ok(Vec::new()), "{name}");
+        }
+        for errno in [libc::EIO, libc::EMFILE, libc::ENFILE, libc::ENOMEM, libc::ESTALE] {
+            assert!(!no_such_output(&std::io::Error::from_raw_os_error(errno)), "errno {errno}");
+        }
+        std::fs::remove_dir_all(b.dir()).unwrap();
+        assert!(matches!(b.read_output_if_left("output", 10), Err(SandboxError::Io(_))));
     }
 
     #[test]
@@ -770,7 +823,7 @@ esac
             let options = OpenOptions::new().read(true).write(true).create(true).truncate(true).clone();
             options.open(dir.join(name)).unwrap().into()
         };
-        ChannelFds { from_peer: open("wait"), to_peer: open("ring"), shared: open("shared") }
+        ChannelFds { from_peer: open("wait"), to_peer: open("ring"), spare: open("spare") }
     }
 
     #[test]
@@ -787,7 +840,7 @@ esac
         };
         assert_eq!((0..3).map(|fd| field(fd, 1)).collect::<Vec<_>>(), ["/dev/null"; 3]);
         let real = dir.path().canonicalize().unwrap();
-        let expected = ["wait", "ring", "shared"].map(|name| real.join(name).display().to_string());
+        let expected = ["wait", "ring", "spare"].map(|name| real.join(name).display().to_string());
         assert_eq!((3..6).map(|fd| field(fd, 1)).collect::<Vec<_>>(), expected);
         let flags5 = u32::from_str_radix(&field(5, 2), 8).unwrap();
         assert_eq!(flags5 & 0o3, 0o2, "fd 5 keeps O_RDWR: duplicated, never reopened");

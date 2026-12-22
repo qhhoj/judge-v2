@@ -1,5 +1,5 @@
-//! The host's run gate (COR-48): every sandboxed run holds it shared, and a TLE re-run holds it exclusive, so
-//! the re-run is measured while no other box on the host runs (docs/grading.md#tle-re-run).
+//! The host's run gate: every sandboxed run holds it shared, and a TLE re-run holds it exclusive, so
+//! the re-run is measured while no other box on the host runs.
 //!
 //! Two layers, taken in this order and released in reverse:
 //! - In the process, a FIFO queue: a pass is granted in the order it was asked for, consecutive shared passes
@@ -90,12 +90,12 @@ impl RunGate {
         self.pass(Mode::Exclusive)
     }
 
-    /// Whether some thread holds the host alone (logs and tests).
+    /// Whether some thread holds the host alone. For tests: it may change before the caller acts on it.
     pub fn is_exclusive(&self) -> bool {
         self.lock_queue().exclusive
     }
 
-    /// Whether some thread holds a shared pass (tests).
+    /// Whether some thread holds a shared pass. For tests, like `is_exclusive`.
     pub fn is_shared(&self) -> bool {
         self.lock_queue().shared > 0
     }

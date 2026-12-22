@@ -1,4 +1,4 @@
-//! `/etc/qhhoj-judge/config.toml` (docs/operations.md#config).
+//! `/etc/qhhoj-judge/config.toml`.
 
 use judge_grader::rerun::DEFAULT_TLE_RERUNS;
 use judge_problem::archive::{BACKEND_ARCHIVE_MAX_BYTES, MIN_CACHE_MAX_BYTES};
@@ -32,7 +32,7 @@ pub struct LimitDefaults {
     pub default_output_limit: u64,
     pub default_output_prefix: u64,
     pub jvm_reserve_kib: u64,
-    /// TLE re-runs alone that may confirm a TLE per submission (docs/grading.md#tle-re-run); 0 turns them off.
+    /// TLE re-runs alone that may confirm a TLE per submission; 0 turns them off.
     pub tle_reruns: u32,
 }
 
@@ -155,7 +155,7 @@ pub struct Config {
     pub drain_timeout_s: u64,
     #[serde(default = "default_data_wait")]
     pub data_wait_ms: u64,
-    /// Dev and e2e only: hold files `hold-ack`, `hold-begin`, `hold-end` (see `gates.rs`).
+    /// Dev and e2e only: where the `hold-ack` file is looked for (see `gates.rs`).
     #[serde(default)]
     pub control_dir: Option<PathBuf>,
     #[serde(default)]

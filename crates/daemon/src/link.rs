@@ -1,4 +1,4 @@
-//! One gRPC stream to the bridge at a time; reconnects and resumes (docs/protocol.md).
+//! One gRPC stream to the bridge at a time; reconnects and resumes.
 
 use crate::backoff::Backoff;
 use crate::config::{Config, is_loopback_url};
@@ -30,7 +30,6 @@ pub struct SlotsFull;
 pub trait SlotPool: Send + Sync {
     fn assign(&self, assignment: Assignment) -> Result<(), SlotsFull>;
     fn abort(&self, r: &AssignmentRef);
-    fn drop_run(&self, r: &AssignmentRef);
     /// Takes a free slot for a generation of the session `session_id`.
     fn generate(&self, plan: GenerationPlan, session_id: String) -> Result<(), SlotsFull>;
     fn cancel_generation(&self, generation_id: &str);
@@ -108,7 +107,7 @@ pub fn authed<T>(config: &Config, message: T) -> Result<tonic::Request<T>, LinkE
 }
 
 /// Runs sessions until `stop` turns true; reconnects with backoff. A welcomed session ends its stream after
-/// `Draining` and waits up to `CLOSE` for the bridge to end it (issue #94); one still connecting is cut at once.
+/// `Draining` and waits up to `CLOSE` for the bridge to end it; one still connecting is cut at once.
 pub async fn run_link(ctx: LinkContext, mut stop: watch::Receiver<bool>) {
     let reconnect = &ctx.config.reconnect;
     let mut backoff =
@@ -121,6 +120,9 @@ pub async fn run_link(ctx: LinkContext, mut stop: watch::Receiver<bool>) {
             backoff.reset();
         }
         end_session(&ctx).await;
+        if !*stop.borrow() {
+            ctx.metrics.reconnects.inc();
+        }
         until_stopped(tokio::time::sleep(backoff.next_delay()), &mut stop).await;
     }
 }
@@ -153,7 +155,6 @@ async fn end_session(ctx: &LinkContext) {
     *ctx.connection.write().await = None;
     ctx.pool.cancel_generations();
     ctx.outboxes.drop_never_acked();
-    ctx.metrics.reconnects.inc();
 }
 
 /// What a session's loop watches besides the stream: the drain signal, stop, and the idle deadline.
@@ -238,7 +239,7 @@ async fn handshake(
     let mut inbound = client.session(authed(&ctx.config, outbound)?).await?.into_inner();
     let first = inbound.message().await?;
     let event = first.map(wire::from_bridge).transpose().map_err(|e| LinkError::Protocol(e.to_string()))?;
-    let Some(BridgeEvent::Welcome { session_id, resume, max_cases_per_message, max_log_bytes, .. }) = event
+    let Some(BridgeEvent::Welcome { session_id, resume, max_cases_per_message, max_log_bytes }) = event
     else {
         return Err(LinkError::Protocol("first bridge message was not Welcome".into()));
     };
@@ -247,7 +248,7 @@ async fn handshake(
 }
 
 /// One session: only connecting and the handshake are cut at once by `stop`. From the Welcome on, the session
-/// closes itself, so `Draining` is never lost (issue #94); `CLOSE` after the stop it is cut wherever it waits.
+/// closes itself, so `Draining` is never lost; `CLOSE` after the stop it is cut wherever it waits.
 async fn session(ctx: &LinkContext, stop: &mut watch::Receiver<bool>) -> Result<(), LinkError> {
     let Some(opened) = until_stopped(open(ctx), stop).await else {
         return Ok(());
@@ -320,10 +321,10 @@ impl Session<'_> {
                     self.sent.insert(r, from_seq.saturating_sub(1));
                 }
                 _ => {
-                    // Nothing already queued goes out; the run ends with one Final{ABORTED} (docs/protocol.md#reconnect-and-resume).
+                    // Nothing already queued goes out; the run ends with one Final{ABORTED}.
                     self.sent.insert(r.clone(), self.ctx.outboxes.last_seq(&r));
                     self.ctx.outboxes.mark_dropped(&r);
-                    self.ctx.pool.drop_run(&r);
+                    self.ctx.pool.abort(&r);
                 }
             }
         }
@@ -395,7 +396,7 @@ impl Session<'_> {
 
     /// Stop: `Draining` is queued if not sent yet, then any ready outbox message, then our stream ends after them.
     /// The session ends when the bridge ends it, which it does only after reading our end, so `Draining` is never
-    /// lost to the stop (issue #94). `session` bounds this by `CLOSE`.
+    /// lost to the stop. `session` bounds this by `CLOSE`.
     async fn end_our_stream(&mut self, w: &mut Watch) -> Result<bool, LinkError> {
         if w.watching {
             self.announce_if_draining(&mut w.draining).await;

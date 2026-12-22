@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# packaging/check-unit.sh: the unit keeps the directives docs/operations.md and DEPLOY.md rely on.
+# packaging/check-unit.sh: the unit keeps the directives that DEPLOY.md relies on.
 set -euo pipefail
 unit="$(dirname "$0")/qhhoj-judge.service"
 need() { grep -qxF "$1" "$unit" || { echo "missing: $1" >&2; exit 1; }; }

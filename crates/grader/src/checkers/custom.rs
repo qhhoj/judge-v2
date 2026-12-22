@@ -1,4 +1,4 @@
-//! `bridged` checkers: problem-author code compiled and run inside the helper box (docs/grading.md#checkers).
+//! `bridged` checkers: problem-author code compiled and run inside the helper box.
 //! It never runs on the host; it sees only copies of the case input, the output and the answer.
 
 use super::report_window::{End, REPORT_WINDOW, read_report};
@@ -83,7 +83,7 @@ pub fn clip_text(text: &str, max: usize) -> String {
     text[..end].to_string()
 }
 
-/// Time max(10 s, 2 x TL), 1 GiB, one process (docs/grading.md#checkers).
+/// Time max(10 s, 2 x TL), 1 GiB, one process.
 pub fn checker_limits(solution_time_limit_s: f64) -> Limits {
     let time = (2.0 * solution_time_limit_s).max(10.0);
     Limits {
@@ -217,10 +217,10 @@ impl CustomChecker {
         let run = self.run(sandbox, layout)?;
         let outcome = if self.kind == CustomKind::Themis {
             // A themis checker prints its score last on stdout.
-            themis::interpret(run.code, &read_report(sandbox, STDOUT, End::Tail).text)?
+            themis::interpret(run.code, &read_report(sandbox, STDOUT, End::Tail)?.text)?
         } else {
-            let stdout = read_report(sandbox, STDOUT, End::Head).text;
-            let stderr = read_report(sandbox, STDERR, End::Head).text;
+            let stdout = read_report(sandbox, STDOUT, End::Head)?.text;
+            let stderr = read_report(sandbox, STDERR, End::Head)?.text;
             interpret(&ExitReport { code: run.code, stdout, stderr })?
         };
         Ok(CheckOutcome { jury_time_s: run.time_s, ..outcome })
@@ -231,7 +231,7 @@ impl CustomChecker {
         let scale = PartialScale { mode: self.partial, case_points: layout.io.points };
         let run = self.run(sandbox, layout)?;
         let message = testlib::read_result(sandbox)?;
-        let stderr = read_report(sandbox, STDERR, End::Tail);
+        let stderr = read_report(sandbox, STDERR, End::Tail)?;
         let outcome =
             testlib::interpret(&Ended { code: run.code, stderr: &stderr, message: &message }, scale)?;
         Ok(CheckOutcome { jury_time_s: run.time_s, ..outcome })

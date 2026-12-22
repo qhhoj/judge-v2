@@ -1,6 +1,8 @@
 //! How a finished session becomes a verdict: one predicate per rule, composed in order by each preset's `decide`
 //! (interactive: `crate::interactor::decide`; split signature: `decide_split`).
 
+use crate::checkers::report_window::Report;
+use crate::checkers::testlib::judged_the_run;
 use judge_sandbox::classify::RunVerdict;
 use judge_sandbox::spec::Limits;
 
@@ -15,17 +17,12 @@ pub struct MemberRun {
 const SIGPIPE_REASON: &str = "SIGPIPE";
 /// testlib's exit code for `_fail` (a jury error).
 const TESTLIB_FAIL_EXIT: i32 = 3;
-/// testlib's exit codes for `_wa` and `_points`: verdicts formed from what the interactor read. Its other
-/// non-zero codes (2 is also testlib's unexpected EOF, 4, 8) can be the symptom of a solution that died.
-const TESTLIB_JUDGED_EXITS: [i32; 2] = [1, 7];
 
-/// A solution that failed on its own wins over the interactor, with two exceptions where the failure is the
-/// consequence of the interactor having finished first: SIGPIPE (it wrote to the closed pipe), and an
-/// exception or non-zero exit (EOF, `BrokenPipeError`) after the interactor quit with WA or partial points.
-/// A crash by any other signal stays the solution's own.
-pub fn solution_wins(solution: &RunVerdict, interactor: &RunVerdict) -> bool {
+/// The solution's own failure wins, except SIGPIPE and, once the interactor (`interactor_stderr`) has judged
+/// the run, an exception or non-zero exit: those follow from the closed pipe. Other signals stay its own.
+pub fn solution_wins(solution: &RunVerdict, interactor: &RunVerdict, interactor_stderr: &Report) -> bool {
     let interactor_judged =
-        matches!(interactor, RunVerdict::Ir { exit_code } if TESTLIB_JUDGED_EXITS.contains(exit_code));
+        matches!(interactor, RunVerdict::Ir { exit_code } if judged_the_run(*exit_code, interactor_stderr));
     match solution {
         RunVerdict::Ok => false,
         RunVerdict::Rte { reason } if reason == SIGPIPE_REASON => false,
@@ -179,6 +176,7 @@ mod tests {
         let (ok, wa, eof, points) = (0, 1, 2, 7);
         let interactor = |code| if code == 0 { RunVerdict::Ok } else { RunVerdict::Ir { exit_code: code } };
         // (solution, interactor, the solution's verdict stands)
+        let by_testlib = Report { text: "See file to check exit message\n".into(), cut: false };
         let table = [
             (RunVerdict::Ok, wa, false),
             (rte("SIGPIPE"), ok, false),
@@ -191,10 +189,23 @@ mod tests {
             (RunVerdict::Ir { exit_code: 1 }, wa, false),
             (RunVerdict::Tle, wa, true),
             (RunVerdict::Mle, wa, true),
+            (rte("EOFError"), 150, false), // the interactor quit with partial credit first
+            (RunVerdict::Ir { exit_code: 1 }, 50, false),
+            (rte("BrokenPipeError"), 250, false),
+            (rte("EOFError"), 251, true), // over testlib's scale: no verdict
+            (rte("EOFError"), 49, true),
+            (rte("SIGPIPE"), 150, false),
+            (rte("SIGSEGV"), 150, true),
+            (RunVerdict::Tle, 150, true),
+            (RunVerdict::Mle, 150, true),
         ];
         for (solution, code, wins) in table {
-            assert_eq!(solution_wins(&solution, &interactor(code)), wins, "{solution:?} vs exit {code}");
+            let stands = solution_wins(&solution, &interactor(code), &by_testlib);
+            assert_eq!(stands, wins, "{solution:?} vs exit {code}");
         }
+        let hand_written = Report::default();
+        assert!(solution_wins(&rte("EOFError"), &interactor(150), &hand_written), "150 means nothing there");
+        assert!(!solution_wins(&rte("EOFError"), &interactor(wa), &hand_written));
     }
 
     #[test]

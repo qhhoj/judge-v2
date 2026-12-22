@@ -1,4 +1,4 @@
-//! testlib checkers and interactors (docs/grading.md#checkers). Each run gets a result file the judge
+//! testlib checkers and interactors. Each run gets a result file the judge
 //! creates (`<args> .result.txt`): testlib writes its quit message there, apart from anything the program
 //! printed, and its verdict is the exit code. Helpers are built with `TESTSYS`, so `_pc(n)` exits 50 + n
 //! instead of colliding with the other codes.
@@ -9,7 +9,7 @@ use super::report_window::{REPORT_WINDOW, Report};
 use super::{CheckError, CheckOutcome};
 use crate::error::GradeError;
 use judge_sandbox::IsolateBox;
-use std::io::Read;
+use judge_sandbox::error::SandboxError;
 
 /// The result file, created empty by the judge in the freshly staged helper box before each run.
 pub const RESULT_FILE: &str = ".result.txt";
@@ -34,14 +34,16 @@ pub fn create_result_file(sandbox: &IsolateBox) -> Result<(), GradeError> {
 }
 
 /// testlib's quit message from the result file after the run (empty when the program wrote none). A file
-/// that is gone, unreadable or longer than the window is a checker error.
-pub fn read_result(sandbox: &IsolateBox) -> Result<String, CheckError> {
-    let lost = || CheckError(format!("the result file `{RESULT_FILE}` could not be read"));
-    let file = sandbox.open_output(RESULT_FILE).map_err(|_| lost())?;
-    let mut bytes = Vec::new();
-    file.take(REPORT_WINDOW + 1).read_to_end(&mut bytes).map_err(|_| lost())?;
+/// that is gone or longer than the window is a checker error.
+pub fn read_result(sandbox: &IsolateBox) -> Result<String, GradeError> {
+    let bytes = sandbox.read_output(RESULT_FILE, REPORT_WINDOW + 1).map_err(|error| match error {
+        SandboxError::BadName(_) => {
+            GradeError::Checker(format!("the result file `{RESULT_FILE}` could not be read"))
+        }
+        host => host.into(),
+    })?;
     if bytes.len() as u64 > REPORT_WINDOW {
-        return Err(CheckError(format!("the result file is over {} KiB", REPORT_WINDOW >> 10)));
+        return Err(GradeError::Checker(format!("the result file is over {} KiB", REPORT_WINDOW >> 10)));
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
@@ -60,7 +62,7 @@ impl Ended<'_> {
 
     /// testlib wrote this run's result: its stderr ends with testlib's own line about the result file.
     fn quit_by_testlib(&self) -> bool {
-        self.stderr.text.trim_end().ends_with(SEE_RESULT_FILE)
+        quit_by_testlib(self.stderr)
     }
 
     fn graded(&self, passed: bool, fraction: f64, message: &str) -> CheckOutcome {
@@ -80,6 +82,17 @@ impl Ended<'_> {
             jury_time_s: 0.0,
         }
     }
+}
+
+fn quit_by_testlib(stderr: &Report) -> bool {
+    stderr.text.trim_end().ends_with(SEE_RESULT_FILE)
+}
+
+/// Whether a non-zero exit is a verdict on what the program read: WA, points or `_pc(n)`. The codes 2, 4
+/// and 8 are not: testlib also exits with them when its input ended early.
+pub fn judged_the_run(code: i32, stderr: &Report) -> bool {
+    let partial = PC_BASE..=PC_BASE + PARTIALLY_CORRECT_SCALE as i32;
+    matches!(code, 1 | 7) || (partial.contains(&code) && quit_by_testlib(stderr))
 }
 
 /// The verdict is the exit code: 0 AC, 1 WA, 2 and 4 presentation error, 8 unexpected EOF (WA), 3 fail
