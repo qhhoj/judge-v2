@@ -98,12 +98,6 @@ fn role_of(symbol: &str, entry: &EntrySymbols) -> Role {
     }
 }
 
-/// The entry's undefined symbols that are no declaration: the build step checks them by linking the entry with
-/// `glue::probe::null_contestant`; listed here so the refusal can name them.
-pub fn foreign_symbols(classification: &Classification, entry: &EntrySymbols) -> Vec<String> {
-    entry.undefined.iter().filter(|symbol| !classification.symbols.contains(symbol)).cloned().collect()
-}
-
 /// A problem-level refusal about one function: the declaration's line, no column worth quoting.
 fn problem(file: &str, function: &Function, reason: Reason) -> Refusal {
     let at = Some(Position { line: function.line, column: 1 });
@@ -163,10 +157,6 @@ mod tests {
         let classification = classify(&header(), symbols, &entry, "grader.h").unwrap();
         use Role::*;
         assert_eq!(classification.roles, vec![Contestant, Callback, Callback, Unwired, Callback]);
-        assert_eq!(
-            foreign_symbols(&classification, &entry),
-            vec!["_ZSt4cout".to_string(), "printf".to_string()]
-        );
     }
 
     #[test]

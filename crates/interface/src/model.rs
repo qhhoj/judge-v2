@@ -1,5 +1,5 @@
-//! The interface model: what a header declares, in declaration order. `cpp` spells a type for generated
-//! C++03 code (`> >`), `short` for the interface log.
+//! The interface model: what a header declares, in declaration order. `cpp` spells a type for the
+//! generated C++03 code (`> >`).
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Interface {
@@ -57,15 +57,7 @@ impl Type {
         match self {
             Type::Vector(item) => close_cpp(format!("std::vector<{}", item.cpp())),
             Type::Pair(first, second) => close_cpp(format!("std::pair<{}, {}", first.cpp(), second.cpp())),
-            scalar => scalar.scalar_name("std::string"),
-        }
-    }
-
-    pub fn short(&self) -> String {
-        match self {
-            Type::Vector(item) => format!("vector<{}>", item.short()),
-            Type::Pair(first, second) => format!("pair<{}, {}>", first.short(), second.short()),
-            scalar => scalar.scalar_name("string"),
+            scalar => scalar.scalar_name().into(),
         }
     }
 
@@ -78,15 +70,14 @@ impl Type {
         }
     }
 
-    fn scalar_name(&self, string: &str) -> String {
-        let name = match self {
+    fn scalar_name(&self) -> &'static str {
+        match self {
             Type::Int => "int",
             Type::LongLong => "long long",
             Type::Double => "double",
             Type::Bool => "bool",
-            _ => string,
-        };
-        name.to_string()
+            _ => "std::string",
+        }
     }
 }
 
@@ -103,14 +94,6 @@ impl Ret {
             Ret::ConstRef(ty) => format!("const {}&", ty.cpp()),
         }
     }
-
-    pub fn short(&self) -> String {
-        match self {
-            Ret::Void => "void".into(),
-            Ret::Value(ty) => ty.short(),
-            Ret::ConstRef(ty) => format!("const {}&", ty.short()),
-        }
-    }
 }
 
 impl Param {
@@ -121,13 +104,6 @@ impl Param {
             Pass::ConstRef => format!("const {}& {name}", self.ty.cpp()),
         }
     }
-
-    pub fn short(&self) -> String {
-        match self.pass {
-            Pass::ConstRef => format!("const {}&", self.ty.short()),
-            Pass::Value | Pass::ConstValue => self.ty.short(),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -135,13 +111,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn types_spell_as_cplusplus03_and_as_short_log_text() {
+    fn types_spell_as_cplusplus03() {
         let nested = Type::Vector(Box::new(Type::Vector(Box::new(Type::Int))));
         assert_eq!(nested.cpp(), "std::vector<std::vector<int> >");
-        assert_eq!(nested.short(), "vector<vector<int>>");
         let pair = Type::Pair(Box::new(Type::LongLong), Box::new(Type::String));
         assert_eq!(pair.cpp(), "std::pair<long long, std::string>");
-        assert_eq!(pair.short(), "pair<long long, string>");
         assert_eq!(nested.depth(), 3);
         assert_eq!(Type::Bool.depth(), 1);
     }
@@ -151,10 +125,8 @@ mod tests {
         let vector = Type::Vector(Box::new(Type::Bool));
         let by_ref = Param { ty: vector.clone(), pass: Pass::ConstRef, name: Some("mask".into()) };
         assert_eq!(by_ref.cpp("qhhoj_a0"), "const std::vector<bool>& qhhoj_a0");
-        assert_eq!(by_ref.short(), "const vector<bool>&");
         let by_const = Param { ty: Type::Int, pass: Pass::ConstValue, name: None };
         assert_eq!(by_const.cpp("qhhoj_a1"), "const int qhhoj_a1");
         assert_eq!(Ret::ConstRef(vector).cpp(), "const std::vector<bool>&");
-        assert_eq!(Ret::Void.short(), "void");
     }
 }

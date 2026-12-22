@@ -48,14 +48,13 @@ fn work_dir(test: &str) -> PathBuf {
     dir
 }
 
-/// Writes the header, the runtime and the four generated sources into `dir`; returns what to compile.
+/// Writes the header, the runtime and the three generated sources into `dir`; returns what to compile.
 fn write_sources(dir: &Path, header: &str, roles: &[Role]) -> Vec<&'static str> {
     let interface = parse_header("grader.h", header).unwrap_or_else(|refusal| panic!("{refusal}"));
     let sources = [
         ("qhhoj_contestant.cpp", contestant_glue(&interface, roles, "grader.h")),
         ("qhhoj_jury.cpp", jury_glue(&interface, roles, "grader.h")),
         ("probe.cpp", probe::probe(&interface, "grader.h")),
-        ("null_contestant.cpp", probe::null_contestant(&interface, roles, "grader.h")),
     ];
     std::fs::write(dir.join("grader.h"), header).unwrap();
     std::fs::write(dir.join(runtime::HEADER_NAME), runtime::HEADER).unwrap();
