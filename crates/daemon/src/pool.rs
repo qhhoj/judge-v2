@@ -1,4 +1,4 @@
-//! N slots, one worker task per slot (docs/architecture.md; the bridge sends at most `slots` assignments, docs/protocol.md#flow-control).
+//! N slots, one worker task per slot; the bridge sends at most `slots` assignments.
 
 use crate::generation::{GenerationAssignment, process_generation};
 use crate::link::{SlotPool, SlotsFull};
@@ -32,33 +32,18 @@ struct Slot {
 pub struct Pool {
     slots: Vec<Slot>,
     outboxes: Arc<Outboxes>,
-    draining: AtomicBool,
 }
 
 impl Pool {
     pub fn start(deps: Arc<WorkerDeps>, runners: Vec<Box<dyn Runner>>) -> Arc<Pool> {
         let outboxes = deps.outboxes.clone();
         let slots = runners.into_iter().map(|runner| spawn_slot(deps.clone(), runner)).collect();
-        Arc::new(Pool { slots, outboxes, draining: AtomicBool::new(false) })
-    }
-
-    /// Informational: the bridge stops assigning once it sees `Draining`, and an Assign that crossed
-    /// that message is still accepted while a slot is free (docs/operations.md#drain).
-    pub fn set_draining(&self) {
-        self.draining.store(true, Ordering::SeqCst);
-    }
-
-    pub fn is_draining(&self) -> bool {
-        self.draining.load(Ordering::SeqCst)
+        Arc::new(Pool { slots, outboxes })
     }
 
     /// No slot is taken and no freed slot still has a result to send.
     pub fn idle(&self) -> bool {
         self.busy() == 0 && !self.slots.iter().any(|slot| slot.working.load(Ordering::SeqCst))
-    }
-
-    fn kill(&self, r: &AssignmentRef) {
-        self.abort_where(|work| work == &Work::Run(r.clone()));
     }
 
     fn abort_where(&self, matching: impl Fn(&Work) -> bool) {
@@ -144,7 +129,7 @@ fn release(running: &Arc<Mutex<Option<Running>>>, work: &Work) -> Release {
 }
 
 impl SlotPool for Pool {
-    /// Refuses only when no slot is free; draining does not refuse (docs/operations.md#drain).
+    /// Refuses only when no slot is free: an Assign that crossed our `Draining` still runs.
     /// A repeated Assign for a ref this judge already holds is ignored: a second run would reset its outbox.
     fn assign(&self, assignment: Assignment) -> Result<(), SlotsFull> {
         if self.outboxes.contains(&assignment.r) {
@@ -179,12 +164,7 @@ impl SlotPool for Pool {
     }
 
     fn abort(&self, r: &AssignmentRef) {
-        self.kill(r);
-    }
-
-    /// Resume `DROP`: killed like `abort`; the link has marked the outbox, so only `Final{ABORTED}` goes out.
-    fn drop_run(&self, r: &AssignmentRef) {
-        self.kill(r);
+        self.abort_where(|work| work == &Work::Run(r.clone()));
     }
 
     fn busy(&self) -> u32 {

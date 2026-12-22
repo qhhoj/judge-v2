@@ -319,7 +319,6 @@ pub async fn run_until(config: Arc<Config>, shutdown: impl Future<Output = ()>) 
     let link = tokio::spawn(run_link(ctx, stop));
     shutdown.await;
     tracing::info!(judge = %config.name, "draining");
-    daemon.pool.set_draining();
     let _ = draining_tx.send(true);
     let (pool, outboxes) = (daemon.pool, daemon.outboxes);
     let idle = || pool.idle() && outboxes.refs().is_empty();

@@ -90,12 +90,12 @@ impl RunGate {
         self.pass(Mode::Exclusive)
     }
 
-    /// Whether some thread holds the host alone (logs and tests).
+    /// Whether some thread holds the host alone. For tests: it may change before the caller acts on it.
     pub fn is_exclusive(&self) -> bool {
         self.lock_queue().exclusive
     }
 
-    /// Whether some thread holds a shared pass (tests).
+    /// Whether some thread holds a shared pass. For tests, like `is_exclusive`.
     pub fn is_shared(&self) -> bool {
         self.lock_queue().shared > 0
     }

@@ -204,23 +204,12 @@ async fn final_of(w: &World, id: &str) -> Body {
 }
 
 #[tokio::test]
-async fn accepts_an_assign_that_crossed_draining() {
-    let w = world(2, 1, Duration::ZERO);
-    w.pool.set_draining();
-    w.pool.assign(assignment("crossed", "p", 5)).unwrap();
-    assert!(matches!(final_of(&w, "crossed").await, Body::Final { outcome: Outcome::Graded, .. }));
-}
-
-#[tokio::test]
-async fn abort_and_drop_both_end_with_aborted() {
+async fn an_aborted_run_ends_with_aborted_and_frees_its_slot() {
     let w = world(2, 100, Duration::from_millis(20));
     w.pool.assign(assignment("a", "p", 5)).unwrap();
-    w.pool.assign(assignment("d", "p", 5)).unwrap();
     tokio::time::sleep(Duration::from_millis(60)).await;
     w.pool.abort(&AssignmentRef { submission_id: "a".into(), generation: 1 });
     assert!(matches!(final_of(&w, "a").await, Body::Final { outcome: Outcome::Aborted, .. }));
-    w.pool.drop_run(&AssignmentRef { submission_id: "d".into(), generation: 1 });
-    assert!(matches!(final_of(&w, "d").await, Body::Final { outcome: Outcome::Aborted, .. }));
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(w.pool.busy(), 0);
 }
