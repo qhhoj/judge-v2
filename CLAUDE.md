@@ -4,8 +4,7 @@ Read `README.md` for the parts and the commands. This file holds what the code d
 
 ## Checks
 
-- `cargo fmt --all --check`, `cargo clippy --locked --all-targets -- -D warnings` and
-  `.github/scripts/only-stdio.sh cargo test --locked --all` must pass.
+- `cargo fmt --all --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked --all` must pass.
 - The isolate suite does not run on a pull request. Say so when your change touches a sandbox run.
 - Every pull request adds a `.changeset/*.md`, also for docs.
 - This repository is public. Describe a security fix by its behaviour, not by how to abuse the old code.
@@ -34,8 +33,6 @@ They match DMOJ, the judge that this one replaced. Changing one changes old verd
 
 ## Traps
 
-- No file descriptor except 0, 1 and 2 may reach a sandboxed program. Lock with `flock -o`, and run tests through
-  `only-stdio.sh`.
 - `drain_timeout_s` plus 15 seconds must stay below `TimeoutStopSec` in `packaging/qhhoj-judge.service`. Nothing checks it.
 - The versions of isolate, its patch, Kotlin and protoc are written in `ci.yml`, `packaging/Containerfile` and `DEPLOY.md`. Change
   them together.

@@ -2,9 +2,10 @@
 //!
 //! The solution runs in its box and the interactor, which is problem-author code, in the helper box.
 //! The daemon only creates the pipes and hands one end of each to a child as its stdio; it never reads or
-//! writes them (it only drains a kept stderr of the solution, `session::run::spawn_session`). The parent's copies are closed as soon as both children are spawned, so a side that exits
-//! gives the other EOF. A pair that blocks on each other is ended by the sandbox wall-time limits; a host
-//! deadline on top of that kills both isolate processes if a limit does not fire.
+//! writes them (it only drains a kept stderr of the solution, `session::run::spawn_session`). The parent's
+//! copies are closed as soon as both children are spawned, so a side that exits gives the other EOF. A pair
+//! that blocks on each other is ended by the sandbox wall-time limits; a host deadline on top of that kills
+//! both isolate processes if a limit does not fire.
 //!
 //! Built on `crate::session`: this module only says how an interactive pair is laid out and how its testlib
 //! rules compose.

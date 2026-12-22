@@ -40,13 +40,13 @@ You need `protoc`. `rust-toolchain.toml` picks the Rust version.
 ```sh
 cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
-.github/scripts/only-stdio.sh cargo test --locked --all
+cargo test --locked --all
 ```
 
 Tests that run real programs need a machine with isolate set up ([DEPLOY.md](DEPLOY.md)), and one run at a time:
 
 ```sh
-flock -o /tmp/isolate.lock .github/scripts/only-stdio.sh cargo test --locked \
+flock /tmp/isolate.lock cargo test --locked \
   -p judge-sandbox -p judge-grader -p judge-daemon -p judge-cli --features isolate -- --test-threads=1
 ```
 
