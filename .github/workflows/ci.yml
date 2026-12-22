@@ -39,6 +39,9 @@ jobs:
           if git grep -niE '§|preflight|task [0-9]+|plan [a-d0-9]\b|review focus|legacy-judge-usage|split-and-communication' -- . ':!CHANGELOG.md' ':!.github' ':!Cargo.lock'; then
             echo "dangling reference: state the reason instead"; exit 1
           fi
+      - name: the vendored testlib is unmodified
+        run: sha256sum -c SHA256SUMS
+        working-directory: assets/testlib
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       # the runner passes extra fds to each step; channel runs refuse to start while the tests hold one
@@ -105,7 +108,7 @@ jobs:
           make isolate isolate-cg-keeper
           sudo make install
           sudo cp systemd/isolate.service systemd/isolate.slice /etc/systemd/system/
-          # the shipped config takes its box uid/gid range from this user (DEPLOY.md step 2)
+          # the shipped config takes its box uid/gid range from this user (DEPLOY.md, "isolate")
           sudo useradd --system isolate
           sudo usermod --add-subuids 200000-265535 --add-subgids 200000-265535 isolate
           sudo systemctl daemon-reload
@@ -239,4 +242,4 @@ jobs:
           sha256sum ./*.tar.gz | sed 's# \./# #' > "qhhoj-judge-${GITHUB_REF_NAME#v}.tar.gz.sha256"
           gh release create "$GITHUB_REF_NAME" ./*.tar.gz ./*.sha256 --repo "$GITHUB_REPOSITORY" \
             --title "$GITHUB_REF_NAME" --verify-tag \
-            --notes "Judge $GITHUB_REF_NAME. Install: DEPLOY.md step 8 inside the tarball; changes: CHANGELOG.md."
+            --notes "Judge $GITHUB_REF_NAME. Install: DEPLOY.md inside the tarball; changes: CHANGELOG.md."
