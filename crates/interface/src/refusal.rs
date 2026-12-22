@@ -79,7 +79,6 @@ pub enum Reason {
     NoContestantFunction,
     ConstRefContestantReturn(String),
     UnmappedDeclaration(String),
-    ForeignSymbols(Vec<String>),
 }
 
 impl Reason {
@@ -173,10 +172,6 @@ impl Reason {
                 format!("'{name}' returns const&, which only functions the grader provides may do")
             }
             Reason::UnmappedDeclaration(name) => format!("the compiler gave no symbol for '{name}'"),
-            Reason::ForeignSymbols(names) => format!(
-                "the grader uses {}, which it does not define and the header does not declare; that cannot be provided from another process",
-                names.join(", ")
-            ),
             // Every lexical and syntax reason is answered above; the test below pins that none lands here.
             other => format!("{other:?}"),
         }
@@ -263,7 +258,6 @@ mod tests {
             Reason::NoContestantFunction,
             Reason::ConstRefContestantReturn("c".into()),
             Reason::UnmappedDeclaration("m".into()),
-            Reason::ForeignSymbols(vec!["a".into(), "b".into()]),
         ];
         for reason in all {
             let text = reason.to_string();

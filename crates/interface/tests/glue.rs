@@ -91,19 +91,13 @@ fn generated_files_include_only_the_header_and_the_runtime() {
 }
 
 #[test]
-fn the_probe_takes_every_declaration_and_the_null_contestant_defines_only_contestant_functions() {
+fn the_probe_takes_every_declaration_and_the_baseline_none() {
     let interface = parse_header("g.h", HEADER).unwrap();
     let probe_source = probe::probe(&interface, "grader.h");
     for name in ["solve", "ask", "note", "view", "spare"] {
         assert!(probe_source.contains(&format!("(qhhoj_any_function)&::{name},")), "{name}");
     }
     assert_eq!(probe::baseline("grader.h"), "#include \"grader.h\"\n");
-    let null = probe::null_contestant(&interface, &ROLES, "grader.h");
-    let names: Vec<_> = defined_signatures(&null.replace(" { __builtin_trap(); }", " {"))
-        .iter()
-        .map(|s| declarations(s).remove(0).name)
-        .collect();
-    assert_eq!(names, vec!["solve"]);
 }
 
 #[test]
