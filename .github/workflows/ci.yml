@@ -116,7 +116,7 @@ jobs:
           isolate --version
           isolate --cg -b 0 --init && isolate --cg -b 0 --cleanup
       - name: isolate tests (one test thread, the tests share isolate boxes)
-        run: .github/scripts/only-stdio.sh cargo test --locked -p judge-sandbox -p judge-grader -p judge-daemon -p judge-cli --features isolate -- --test-threads=1
+        run: .github/scripts/only-stdio.sh cargo test --locked --no-fail-fast -p judge-sandbox -p judge-grader -p judge-daemon -p judge-cli --features isolate -- --test-threads=1
       - name: selftest (the manifest again through the binary; host copy of languages.toml, every language not selftest_optional required)
         run: |
           cargo run --locked -q -p judge-cli --features isolate -- selftest --languages languages.toml --testlib assets/testlib \
