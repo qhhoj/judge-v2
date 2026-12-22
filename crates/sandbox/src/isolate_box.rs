@@ -424,15 +424,12 @@ impl IsolateBox {
         self.run_with(spec, [Stdio::null(), Stdio::null(), Stdio::null()])
     }
 
-    /// One run whose stdin, when given, is `stdin` (a `sealed_input` copy) and whose stdout and stderr, as
-    /// `drains` asks, are pipes the judge reads (`drain`), each held to the spec's file size limit. A stream
-    /// given here must not also be redirected by the spec's stdio. With `sample_memory`, the box cgroup's
-    /// `memory.stat` is read while the run is live and once after it (`memory_sampler`).
+    /// One run whose streams are the judge's as `io` asks, each drained one held to the spec's file size limit.
+    /// A stream given there must not also be redirected by the spec's stdio.
     pub fn run_drained(
         &mut self,
         spec: &RunSpec,
-        stdin: Option<File>,
-        (drains, sample_memory): (Drains, bool),
+        RunIo { stdin, drains, sample_memory }: RunIo,
     ) -> Result<DrainedRun, SandboxError> {
         let stdio = &spec.stdio;
         let given = [stdin.is_some(), drains.stdout.is_some(), drains.stderr.is_some()];
@@ -489,6 +486,16 @@ impl IsolateBox {
 pub struct Drains {
     pub stdout: Option<Keep>,
     pub stderr: Option<Keep>,
+}
+
+/// What the judge itself gives to and takes from a run (`IsolateBox::run_drained`).
+#[derive(Debug, Default)]
+pub struct RunIo {
+    /// A `sealed_input` copy; None is an empty stdin, or the one the spec names.
+    pub stdin: Option<File>,
+    pub drains: Drains,
+    /// Read the box cgroup's `memory.stat` while the run is live and once after it (`memory_sampler`).
+    pub sample_memory: bool,
 }
 
 /// A drained run: its meta file and what was kept of each stream (empty for one not drained).

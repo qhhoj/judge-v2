@@ -13,7 +13,7 @@ use judge_sandbox::meta::{MemoryCount, Meta};
 use judge_sandbox::pinned_input::PinnedInput;
 use judge_sandbox::sealed_input::sealed_copy;
 use judge_sandbox::spec::{Limits, RunSpec, Stdio, TMP_IN_MEMORY};
-use judge_sandbox::{Drains, IsolateBox, Room};
+use judge_sandbox::{Drains, IsolateBox, Room, RunIo};
 use std::fs::File;
 use std::io::Read;
 use std::os::fd::AsRawFd;
@@ -214,7 +214,8 @@ pub fn run_case(
     // With file I/O the judge holds the input's pages and samples the box's memory (`file_io_memory`).
     let pin = output_file.as_ref().and_then(|_| PinnedInput::new(&staged));
     let spec = run_spec(runnable, layout, io.output_cap);
-    let mut run = sandbox.run_drained(&spec, stdin, (drains, output_file.is_some()))?;
+    let mut run =
+        sandbox.run_drained(&spec, RunIo { stdin, drains, sample_memory: output_file.is_some() })?;
     drop(pin);
     let found = output_file.map(|name| found_output(sandbox, &name)).transpose()?;
     if let (Some(found), Some(sample)) = (&found, run.memory) {

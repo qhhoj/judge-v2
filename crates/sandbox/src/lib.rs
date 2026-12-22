@@ -19,7 +19,8 @@ pub mod spec;
 
 pub use error::SandboxError;
 pub use isolate_box::{
-    ChannelFds, DiskQuota, DrainedRun, Drains, IsolateBox, SandboxConfig, cleanup_box, disk_quota_works,
+    ChannelFds, DiskQuota, DrainedRun, Drains, IsolateBox, RunIo, SandboxConfig, cleanup_box,
+    disk_quota_works,
 };
 pub use room::Room;
 pub use run_gate::{RunGate, RunPass};

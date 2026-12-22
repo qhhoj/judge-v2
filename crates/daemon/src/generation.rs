@@ -139,85 +139,91 @@ fn files_of(deps: &WorkerDeps, generation_id: &str) -> Files {
     }
 }
 
-/// `work` unless the job is cancelled or its deadline passes first.
-async fn bounded<T>(
-    job: &GenerationAssignment,
-    deadline: Instant,
-    work: impl Future<Output = Result<T, GenerationFailure>>,
-) -> Result<T, GenerationFailure> {
-    tokio::select! {
-        done = tokio::time::timeout_at(deadline, work) => done.unwrap_or_else(|_| {
-            Err(GenerationFailure::job(Kind::JobTimeLimit, "the generation deadline passed"))
-        }),
-        _ = aborted(&job.abort) => Err(GenerationFailure::cancelled()),
-    }
-}
-
 fn transfer_failure(what: &str, error: String) -> GenerationFailure {
     GenerationFailure::internal(format!("{what} failed: {error}"))
 }
 
-async fn fetch_bundle(
-    deps: &WorkerDeps,
-    (job, ticket): (&GenerationAssignment, &Ticket),
-    (files, deadline): (&Files, Instant),
-) -> Result<(), GenerationFailure> {
-    let bundle_size = job.plan.bundle_size;
-    if bundle_size > MAX_BUNDLE_BYTES {
-        let detail = format!("the bundle is {bundle_size} bytes, over {MAX_BUNDLE_BYTES}");
-        return Err(GenerationFailure::job(Kind::OutputLimit, detail));
-    }
-    let fetch = deps.generation.fetch_bundle(ticket, bundle_size, &files.bundle);
-    bounded(job, deadline, async { fetch.await.map_err(|e| transfer_failure("the bundle fetch", e)) }).await
+/// One generation from its assignment to its result.
+struct GenerationRun {
+    job: GenerationAssignment,
+    ticket: Ticket,
+    files: Files,
+    deadline: Instant,
 }
 
-/// The grader's generation on a blocking thread; a panic is an internal failure and the slot keeps its runner.
-async fn generate(
-    mut runner: Box<dyn Runner>,
-    (job, deadline): (&GenerationAssignment, Instant),
-    files: &Files,
-) -> (Box<dyn Runner>, Result<(), GenerationFailure>) {
-    let grading = GenerationJob {
-        plan: job.plan.clone(),
-        bundle_zip: files.bundle.clone(),
-        result_zip: files.result.clone(),
-    };
-    let abort = job.abort.clone();
-    let blocking = tokio::task::spawn_blocking(move || {
-        let control = Control { deadline: deadline.into_std(), abort: &abort };
-        let ran = catch_unwind(AssertUnwindSafe(|| runner.generate(&grading, &control)));
-        let failed = || Err(GenerationFailure::internal("the generator panicked"));
-        (runner, ran.unwrap_or_else(|_| failed()))
-    });
-    blocking.await.expect("the generation thread is joined")
-}
+impl GenerationRun {
+    fn new(deps: &WorkerDeps, job: GenerationAssignment) -> Self {
+        let ticket = Ticket { generation_id: job.plan.id.clone(), session_id: job.session_id.clone() };
+        let files = files_of(deps, &ticket.generation_id);
+        let deadline = Instant::now() + Duration::from_secs(job.plan.deadline_s.into());
+        GenerationRun { job, ticket, files, deadline }
+    }
 
-async fn upload_result(
-    deps: &WorkerDeps,
-    (job, ticket): (&GenerationAssignment, &Ticket),
-    (files, deadline): (&Files, Instant),
-) -> Result<(), GenerationFailure> {
-    let upload = deps.generation.upload(ticket, &files.result);
-    bounded(job, deadline, async { upload.await.map_err(|e| transfer_failure("the upload", e)) }).await
-}
+    async fn stages(
+        &self,
+        deps: &WorkerDeps,
+        runner: Box<dyn Runner>,
+    ) -> (Box<dyn Runner>, Result<(), GenerationFailure>) {
+        if self.job.abort.load(Ordering::SeqCst) {
+            return (runner, Err(GenerationFailure::cancelled()));
+        }
+        if let Err(failure) = self.fetch_bundle(deps).await {
+            return (runner, Err(failure));
+        }
+        let (runner, generated) = self.generate(runner).await;
+        if generated.is_err() {
+            return (runner, generated);
+        }
+        (runner, self.upload_result(deps).await)
+    }
 
-async fn stages(
-    deps: &WorkerDeps,
-    runner: Box<dyn Runner>,
-    (job, ticket): (&GenerationAssignment, &Ticket),
-    (files, deadline): (&Files, Instant),
-) -> (Box<dyn Runner>, Result<(), GenerationFailure>) {
-    if job.abort.load(Ordering::SeqCst) {
-        return (runner, Err(GenerationFailure::cancelled()));
+    async fn fetch_bundle(&self, deps: &WorkerDeps) -> Result<(), GenerationFailure> {
+        let bundle_size = self.job.plan.bundle_size;
+        if bundle_size > MAX_BUNDLE_BYTES {
+            let detail = format!("the bundle is {bundle_size} bytes, over {MAX_BUNDLE_BYTES}");
+            return Err(GenerationFailure::job(Kind::OutputLimit, detail));
+        }
+        let fetch = deps.generation.fetch_bundle(&self.ticket, bundle_size, &self.files.bundle);
+        self.bounded(async { fetch.await.map_err(|e| transfer_failure("the bundle fetch", e)) }).await
     }
-    if let Err(failure) = fetch_bundle(deps, (job, ticket), (files, deadline)).await {
-        return (runner, Err(failure));
+
+    /// The grader's generation on a blocking thread; a panic is an internal failure and the slot keeps its runner.
+    async fn generate(
+        &self,
+        mut runner: Box<dyn Runner>,
+    ) -> (Box<dyn Runner>, Result<(), GenerationFailure>) {
+        let grading = GenerationJob {
+            plan: self.job.plan.clone(),
+            bundle_zip: self.files.bundle.clone(),
+            result_zip: self.files.result.clone(),
+        };
+        let (abort, deadline) = (self.job.abort.clone(), self.deadline.into_std());
+        let blocking = tokio::task::spawn_blocking(move || {
+            let control = Control { deadline, abort: &abort };
+            let ran = catch_unwind(AssertUnwindSafe(|| runner.generate(&grading, &control)));
+            let failed = || Err(GenerationFailure::internal("the generator panicked"));
+            (runner, ran.unwrap_or_else(|_| failed()))
+        });
+        blocking.await.expect("the generation thread is joined")
     }
-    let (runner, generated) = generate(runner, (job, deadline), files).await;
-    if generated.is_err() {
-        return (runner, generated);
+
+    async fn upload_result(&self, deps: &WorkerDeps) -> Result<(), GenerationFailure> {
+        let upload = deps.generation.upload(&self.ticket, &self.files.result);
+        self.bounded(async { upload.await.map_err(|e| transfer_failure("the upload", e)) }).await
     }
-    (runner, upload_result(deps, (job, ticket), (files, deadline)).await)
+
+    /// `work` unless the job is cancelled or its deadline passes first.
+    async fn bounded<T>(
+        &self,
+        work: impl Future<Output = Result<T, GenerationFailure>>,
+    ) -> Result<T, GenerationFailure> {
+        tokio::select! {
+            done = tokio::time::timeout_at(self.deadline, work) => done.unwrap_or_else(|_| {
+                Err(GenerationFailure::job(Kind::JobTimeLimit, "the generation deadline passed"))
+            }),
+            _ = aborted(&self.job.abort) => Err(GenerationFailure::cancelled()),
+        }
+    }
 }
 
 /// The result goes out with its detail clipped to the bridge's log limit. A cancelled job reports
@@ -239,14 +245,12 @@ pub async fn process_generation(
     runner: Box<dyn Runner>,
     job: GenerationAssignment,
 ) -> Box<dyn Runner> {
-    let ticket = Ticket { generation_id: job.plan.id.clone(), session_id: job.session_id.clone() };
-    let deadline = Instant::now() + Duration::from_secs(job.plan.deadline_s.into());
-    let files = files_of(deps, &ticket.generation_id);
-    tracing::info!(judge = %deps.judge, generation_id = %ticket.generation_id, tests = job.plan.tests.len(), "generation started");
-    let (runner, result) = stages(deps, runner, (&job, &ticket), (&files, deadline)).await;
-    let _ = tokio::fs::remove_file(&files.bundle).await;
-    let _ = tokio::fs::remove_file(&files.result).await;
-    (job.release)();
-    report(deps, &ticket, result).await;
+    let run = GenerationRun::new(deps, job);
+    tracing::info!(judge = %deps.judge, generation_id = %run.ticket.generation_id, tests = run.job.plan.tests.len(), "generation started");
+    let (runner, result) = run.stages(deps, runner).await;
+    let _ = tokio::fs::remove_file(&run.files.bundle).await;
+    let _ = tokio::fs::remove_file(&run.files.result).await;
+    (run.job.release)();
+    report(deps, &run.ticket, result).await;
     runner
 }
