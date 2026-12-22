@@ -1,5 +1,5 @@
-//! The host's run gate (COR-48): every sandboxed run holds it shared, and a TLE re-run holds it exclusive, so
-//! the re-run is measured while no other box on the host runs (docs/grading.md#tle-re-run).
+//! The host's run gate: every sandboxed run holds it shared, and a TLE re-run holds it exclusive, so
+//! the re-run is measured while no other box on the host runs.
 //!
 //! Two layers, taken in this order and released in reverse:
 //! - In the process, a FIFO queue: a pass is granted in the order it was asked for, consecutive shared passes

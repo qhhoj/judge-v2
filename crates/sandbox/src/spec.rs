@@ -1,4 +1,4 @@
-//! One isolate run: limits, stdio and the command (docs/grading.md#box-lifecycle).
+//! One isolate run: limits, stdio and the command.
 
 use std::path::Path;
 

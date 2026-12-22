@@ -1,4 +1,4 @@
-//! One gRPC stream to the bridge at a time; reconnects and resumes (docs/protocol.md).
+//! One gRPC stream to the bridge at a time; reconnects and resumes.
 
 use crate::backoff::Backoff;
 use crate::config::{Config, is_loopback_url};
@@ -248,7 +248,7 @@ async fn handshake(
 }
 
 /// One session: only connecting and the handshake are cut at once by `stop`. From the Welcome on, the session
-/// closes itself, so `Draining` is never lost (issue #94); `CLOSE` after the stop it is cut wherever it waits.
+/// closes itself, so `Draining` is never lost; `CLOSE` after the stop it is cut wherever it waits.
 async fn session(ctx: &LinkContext, stop: &mut watch::Receiver<bool>) -> Result<(), LinkError> {
     let Some(opened) = until_stopped(open(ctx), stop).await else {
         return Ok(());
@@ -396,7 +396,7 @@ impl Session<'_> {
 
     /// Stop: `Draining` is queued if not sent yet, then any ready outbox message, then our stream ends after them.
     /// The session ends when the bridge ends it, which it does only after reading our end, so `Draining` is never
-    /// lost to the stop (issue #94). `session` bounds this by `CLOSE`.
+    /// lost to the stop. `session` bounds this by `CLOSE`.
     async fn end_our_stream(&mut self, w: &mut Watch) -> Result<bool, LinkError> {
         if w.watching {
             self.announce_if_draining(&mut w.draining).await;

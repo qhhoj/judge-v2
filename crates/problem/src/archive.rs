@@ -1,5 +1,5 @@
 //! Zip extraction under limits: no traversal, no symlinks, no lying sizes, and only archives the backend's reader
-//! reads the same way (docs/grading.md#caching-and-data-version).
+//! reads the same way.
 
 use crate::data_version::DataError;
 use std::io::Read;

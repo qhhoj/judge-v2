@@ -1,8 +1,8 @@
 //! One assignment from Assign to Final.
 //!
-//! Lifecycle: gate (`gates.rs`) → abort check → `Accepted` → source → resolve → grade → flush cases → `Final`. The outcome is taken only once the runner has
-//! returned: `judge_submission` may still turn a Graded, IE or signature CE into `RETRY DATA_UNAVAILABLE`
-//! when it rechecks a loose-file problem's stamp at the end.
+//! Lifecycle: gate (`gates.rs`) → abort check → `Accepted` → source → resolve → grade → flush cases → `Final`.
+//! The outcome is taken only once the runner has returned: `judge_submission` may still turn a Graded, IE or
+//! signature CE into `RETRY DATA_UNAVAILABLE` when it rechecks a loose-file problem's stamp at the end.
 
 use crate::batcher::{CaseBatcher, MAX_BATCH_AGE};
 use crate::gates::Gates;
@@ -153,7 +153,7 @@ impl Reporter for ChannelReporter {
 pub async fn process(deps: &WorkerDeps, runner: Box<dyn Runner>, job: Job) -> Box<dyn Runner> {
     deps.gates.wait_for_ack(&job.abort).await;
     if job.aborted() {
-        // Aborted or dropped before Accepted: only Final{ABORTED}, at seq 1 (docs/protocol.md#reconnect-and-resume: every killed run ends with a Final).
+        // Aborted or dropped before Accepted: only Final{ABORTED}, at seq 1. Every killed run ends with a Final.
         finish(deps, &job, Outcome::Aborted, 0).await;
         return runner;
     }
@@ -290,7 +290,7 @@ fn after_forwarding(
     }
 }
 
-/// Turns grading events into outbox messages, coalescing cases (docs/protocol.md#flow-control).
+/// Turns grading events into outbox messages, coalescing cases.
 struct Forwarder {
     outboxes: Arc<Outboxes>,
     metrics: Arc<Metrics>,
@@ -362,7 +362,7 @@ impl Forwarder {
 }
 
 /// A job whose abort flag is set ends with `Final{ABORTED}` whatever the runner returned:
-/// the bridge frees that slot only on this Final (docs/protocol.md#reconnect-and-resume).
+/// the bridge frees that slot only on this Final.
 async fn finish(deps: &WorkerDeps, job: &Job, outcome: Outcome, data_version_used: u64) {
     let r = &job.assignment.r;
     let outcome = if job.aborted() { Outcome::Aborted } else { outcome };

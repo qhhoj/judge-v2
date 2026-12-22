@@ -1,7 +1,7 @@
 //! Judge half of the backend-judge init.yml contract. Each `<name>.yml` under
 //! `crates/problem/tests/fixtures/judge-contract/init-yml` was written by the backend's real writer, and
 //! `<name>.expect.json` says whether the backend saves that data and which cases its stored rows mean (DMOJ plan
-//! rules; CONTRIBUTING.md, "Backend contract fixtures"). Every file the backend saves must parse, be supported,
+//! rules). Every file the backend saves must parse, be supported,
 //! plan the same cases and build its checker here; a difference would be an IE or a wrong grade in production.
 
 use judge_grader::checkers::select::choose;

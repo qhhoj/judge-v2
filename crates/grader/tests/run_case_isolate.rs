@@ -394,7 +394,7 @@ fn file_pages_the_program_holds_unmapped_count_against_the_memory_limit() {
 
 /// Time limit of the memory tests that sync a large file in the box (the evicted-input test, and the `file_io`
 /// row of `file_output_memory_is_bounded`): a sync waits behind the host's writeback (7.7 s,
-/// and a 16 s wall-clock TLE at TL 1 s, under IO load: #92).
+/// and a 16 s wall-clock TLE at TL 1 s, under IO load).
 /// Honest-write tests stay at TL 1 s, so a stalled write still fails them at the production wall.
 const EVICTED_INPUT_TIME_LIMIT_S: f64 = 20.0;
 

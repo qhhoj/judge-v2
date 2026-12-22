@@ -1,4 +1,4 @@
-//! One isolate box. Every run starts from a fresh `--init`, so no run sees another's files (docs/grading.md#box-lifecycle).
+//! One isolate box. Every run starts from a fresh `--init`, so no run sees another's files.
 //! A channel run (`command_with_channel`) is the only way fds above 2 reach a box.
 
 use crate::drain::{Drain, Drained, Keep};
@@ -543,7 +543,6 @@ fn write_new(target: &Path, from: &mut impl Read, mode: u32) -> Result<(), Sandb
     Ok(())
 }
 
-/// Copies a program snapshot, keeping permission bits. Symlinks are refused.
 /// Whether opening a box file failed for what the program left there, not for the host: nothing of that name
 /// (or a name no file can have), a symlink, a socket, or a mode that keeps the judge out.
 fn no_such_output(error: &std::io::Error) -> bool {
@@ -553,6 +552,7 @@ fn no_such_output(error: &std::io::Error) -> bool {
     )
 }
 
+/// Copies a program snapshot, keeping permission bits. Symlinks are refused.
 fn copy_tree(src: &Path, dst: &Path) -> Result<(), SandboxError> {
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;

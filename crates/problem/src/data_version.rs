@@ -1,4 +1,4 @@
-//! `<code>/.data-version`: written last by the backend (temp + rename), read here (docs/grading.md#caching-and-data-version).
+//! `<code>/.data-version`: written last by the backend (temp + rename), read here.
 
 use crate::init::InitError;
 use std::io::Read;

@@ -1,4 +1,4 @@
-//! Per-assignment numbered messages kept until the bridge acks them (docs/protocol.md#reconnect-and-resume, #delivery-at-least-once-exactly-once-effect).
+//! Per-assignment numbered messages kept until the bridge acks them.
 
 use crate::batcher::MAX_BATCH_CASES;
 use judge_grader::judge::Outcome;
@@ -12,7 +12,7 @@ pub const OUTBOX_WATERMARK: usize = 8 << 20;
 const MAX_CASES_PER_MESSAGE: usize = 256;
 const MAX_LOG_BYTES: usize = 64 << 10;
 
-/// The bridge's `Welcome.limits` the judge stays inside; they can only lower these defaults (docs/protocol.md#limits).
+/// The bridge's `Welcome.limits` the judge stays inside; they can only lower these defaults.
 #[derive(Debug)]
 pub struct WireLimits {
     max_cases: AtomicUsize,

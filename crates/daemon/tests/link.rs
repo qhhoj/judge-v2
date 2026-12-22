@@ -410,7 +410,7 @@ async fn after_stop_the_session_starts_no_run_and_no_generation() {
     assert_eq!(*h.pool.events.lock().unwrap(), ["abort marker", "cancel all generations"]);
 }
 
-/// Issue #94: drain and stop at once on an idle session; Draining still reaches the bridge before our end.
+/// Drain and stop at once on an idle session: Draining still reaches the bridge before our end.
 #[tokio::test]
 async fn drain_then_stop_on_an_idle_session_sends_draining_before_our_end() {
     let h = harness(false).await;

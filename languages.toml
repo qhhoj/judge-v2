@@ -1,4 +1,4 @@
-# No SCRATCH entry: Scratch is dropped (user ruling); SCRATCH problems are refused with RETRY RUNTIME_MISSING.
+# No SCRATCH entry: a SCRATCH submission ends with RETRY RUNTIME_MISSING.
 # languages.toml — one [[language]] per key. Commands run inside the isolate box with cwd /box.
 # C/C++ and Pascal compile with ONLINE_JUDGE defined (the usual `#ifndef ONLINE_JUDGE freopen` template).
 # Placeholders: {memory_kib} {memory_mib} (the run memory limit), {class} (JVM public class).
@@ -284,7 +284,7 @@ name = "Brainfuck"
 source = "main.bf"
 run = ["/usr/bin/bf", "main.bf"]
 version = ["/usr/bin/dpkg-query", "-W", "-f=${Version}", "bf"]
-# Ubuntu 24.04 ships no `bf` interpreter: the language is disabled on the site (4 legacy submissions).
+# Ubuntu 24.04 ships no `bf` interpreter: the language is disabled on the site.
 selftest_optional = true
 
 [[language]]
