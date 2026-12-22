@@ -26,7 +26,6 @@ flowchart LR
 | `grader` | Grades one submission: compile, run, check, score. Also builds the tests of a Polygon package |
 | `sandbox` | One run inside an isolate box, and what its outcome means |
 | `problem` | Reads `init.yml` and the test files, and plans the cases |
-| `interface` | Splits a "write this function" problem into two processes |
 | `judge-proto` | The protocol, generated from `proto/` |
 | `conformance` | Scripted conversations that pin the protocol for both sides |
 

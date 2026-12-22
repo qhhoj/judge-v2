@@ -49,9 +49,7 @@ pub struct InitYaml {
     pub signature_grader: Option<SignatureSpec>,
 }
 
-/// `signature_grader {entry, header, allow_main, split, cores}`: the contestant writes functions, `entry` holds
-/// `main`. `split` runs the contestant in its own box behind generated glue and `cores: 2` asks for a
-/// second core for the contestant. The backend writes both only when set, so a legacy init.yml is byte-identical.
+/// `signature_grader {entry, header, allow_main}`: the contestant writes functions, `entry` holds `main`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignatureSpec {
@@ -59,10 +57,6 @@ pub struct SignatureSpec {
     pub header: String,
     #[serde(default)]
     pub allow_main: bool,
-    #[serde(default)]
-    pub split: bool,
-    #[serde(default)]
-    pub cores: Option<u8>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -170,16 +164,11 @@ impl CheckerSpec {
 
 const GRADED_CUSTOM_CHECKERS: [&str; 3] = ["testlib", "default", "themis"];
 
-/// Hello features of split signature one-core and two-core (paired) variants.
-pub const SPLIT_FEATURE: &str = "signature.split";
-pub const SPLIT_PAIRED_FEATURE: &str = "signature.split.paired";
-
-/// A mode an init.yml selects by setting its key. `SignatureSplit` is `signature_grader` with `split: true`.
+/// A mode an init.yml selects by setting its key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModeKey {
     Interactive,
     Signature,
-    SignatureSplit,
     OutputOnly,
     FileIo,
 }
@@ -189,7 +178,6 @@ impl ModeKey {
         match self {
             ModeKey::Interactive => "interactive",
             ModeKey::Signature => "signature_grader",
-            ModeKey::SignatureSplit => "signature_grader.split",
             ModeKey::OutputOnly => "output_only",
             ModeKey::FileIo => "file_io",
         }
@@ -201,29 +189,16 @@ impl InitYaml {
         if self.hints.iter().any(|hint| hint == "nobigmath") {
             return Some("hints.nobigmath".into());
         }
-        if let Some(feature) = self.split_feature() {
-            return Some(feature.into());
-        }
         self.unsupported_custom_checker()
     }
 
     /// Every mode key this file sets, in a fixed order.
     pub fn mode_keys(&self) -> Vec<ModeKey> {
-        let signature = self.signature_grader.as_ref().map(|spec| match spec.split {
-            true => ModeKey::SignatureSplit,
-            false => ModeKey::Signature,
-        });
+        let signature = self.signature_grader.as_ref().map(|_| ModeKey::Signature);
         let interactive = self.interactive.as_ref().map(|_| ModeKey::Interactive);
         let output_only = self.output_only.then_some(ModeKey::OutputOnly);
         let file_io = self.file_io.as_ref().map(|_| ModeKey::FileIo);
         [interactive, signature, output_only, file_io].into_iter().flatten().collect()
-    }
-
-    /// A split problem that asks for the paired (two-core) lane, which this judge does not grade yet:
-    /// requeued, never graded on one core or by the one-process path. `cores: 1` or none is graded.
-    fn split_feature(&self) -> Option<&'static str> {
-        let spec = self.signature_grader.as_ref().filter(|spec| spec.split)?;
-        (spec.cores == Some(2)).then_some(SPLIT_PAIRED_FEATURE)
     }
 
     /// Every checker the file names: problem-wide, the interactive problem's own, then each case's and batch's
@@ -282,21 +257,6 @@ fn check_file_io(file_io: &FileIo) -> Result<(), InitError> {
     Ok(())
 }
 
-/// The split options' own rules: two `main`s cannot be linked, `cores` only means something with `split`.
-fn check_signature(spec: &SignatureSpec) -> Result<(), InitError> {
-    let refused = |what: String| Err(InitError::Unsupported(what));
-    if spec.split && spec.allow_main {
-        return refused("signature_grader.split with allow_main".into());
-    }
-    match spec.cores {
-        Some(_) if !spec.split => refused("signature_grader.cores without split".into()),
-        Some(cores) if !(1..=2).contains(&cores) => {
-            refused(format!("signature_grader.cores {cores} (1 or 2)"))
-        }
-        _ => Ok(()),
-    }
-}
-
 /// A file sets at most one mode; two are refused, naming both keys. No stored problem sets two (production scan,
 /// 2026-11-19: 1446 init.yml), and the backend writes at most one.
 fn check_modes(init: &InitYaml) -> Result<(), InitError> {
@@ -318,9 +278,6 @@ pub fn parse_init(text: &str) -> Result<InitYaml, InitError> {
     })?;
     if let Some(file_io) = &init.file_io {
         check_file_io(file_io)?;
-    }
-    if let Some(signature) = &init.signature_grader {
-        check_signature(signature)?;
     }
     check_modes(&init)?;
     Ok(init)
@@ -457,56 +414,11 @@ mod tests {
         assert!(matches!(error, InitError::Invalid(_) | InitError::Unsupported(_)), "{error:?}");
     }
 
-    fn split(tail: &str) -> Result<InitYaml, InitError> {
-        parse_init(&format!("test_cases: []\nsignature_grader: {{entry: g.cpp, header: s.h{tail}}}\n"))
-    }
-
-    fn signature_of(init: &InitYaml) -> &SignatureSpec {
-        init.signature_grader.as_ref().unwrap()
-    }
-
     #[test]
-    fn a_legacy_signature_problem_reads_as_one_process() {
-        for tail in ["", ", split: false", ", allow_main: true"] {
-            let init = split(tail).unwrap();
-            assert!(!signature_of(&init).split, "{tail}");
-            assert_eq!(signature_of(&init).cores, None, "{tail}");
-            assert_eq!(init.unsupported_feature(), None, "{tail}");
-            assert_eq!(init.mode_keys(), vec![ModeKey::Signature], "{tail}");
-        }
-    }
-
-    #[test]
-    fn a_one_core_split_problem_is_graded_and_a_paired_one_requeued() {
-        let feature = |tail: &str| split(tail).unwrap().unsupported_feature();
-        assert_eq!(feature(", split: true"), None);
-        assert_eq!(feature(", split: true, cores: 1"), None);
-        assert_eq!(feature(", split: true, cores: 2").as_deref(), Some(SPLIT_PAIRED_FEATURE));
-        assert_eq!(split(", split: true").unwrap().mode_keys(), vec![ModeKey::SignatureSplit]);
-    }
-
-    #[test]
-    fn split_options_that_contradict_each_other_are_refused() {
-        let refused = |tail: &str| match split(tail) {
-            Err(InitError::Unsupported(message)) => message,
-            other => panic!("{tail}: {other:?}"),
-        };
-        assert_eq!(refused(", split: true, allow_main: true"), "signature_grader.split with allow_main");
-        assert_eq!(refused(", cores: 2"), "signature_grader.cores without split");
-        assert_eq!(refused(", cores: 1"), "signature_grader.cores without split");
-        assert_eq!(refused(", split: true, cores: 0"), "signature_grader.cores 0 (1 or 2)");
-        assert_eq!(refused(", split: true, cores: 3"), "signature_grader.cores 3 (1 or 2)");
-    }
-
-    #[test]
-    fn malformed_split_values_are_invalid_not_a_panic() {
-        for tail in [
-            ", split: yes please",
-            ", split: true, cores: -1",
-            ", split: true, cores: \"2\"",
-            ", split: true, cores: 300",
-        ] {
-            assert!(matches!(split(tail), Err(InitError::Invalid(_))), "{tail}");
+    fn a_signature_problem_that_sets_split_or_cores_is_refused() {
+        for (key, tail) in [("split", "split: true"), ("split", "split: false"), ("cores", "cores: 2")] {
+            let text = format!("test_cases: []\nsignature_grader: {{entry: g.cpp, header: s.h, {tail}}}\n");
+            assert_eq!(parse_init(&text).unwrap_err(), InitError::Unsupported(key.into()), "{tail}");
         }
     }
 

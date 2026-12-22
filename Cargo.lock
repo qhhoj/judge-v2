@@ -703,7 +703,6 @@ name = "judge-grader"
 version = "2.8.0"
 dependencies = [
  "hex",
- "judge-interface",
  "judge-problem",
  "judge-sandbox",
  "libc",
@@ -719,13 +718,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "zip",
-]
-
-[[package]]
-name = "judge-interface"
-version = "2.8.0"
-dependencies = [
- "thiserror 2.0.21",
 ]
 
 [[package]]
