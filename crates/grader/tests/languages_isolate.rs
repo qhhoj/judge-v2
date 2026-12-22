@@ -259,7 +259,7 @@ fn copy_python(home: &std::path::Path) -> String {
 /// Ruby's interpreter and library dirs copied under `home` as under `/usr`, with `RUBYLIB` pointing at the
 /// copies (the load path is compiled in as `/usr/lib/ruby/X.Y.0`); the interpreter's name.
 fn copy_ruby(home: &std::path::Path, language: &mut judge_grader::languages::Language) -> String {
-    copy_tree("/usr/bin/ruby3.3", &home.join("bin/ruby"));
+    copy_tree(named("/usr/bin", "ruby3.")[0].to_str().unwrap(), &home.join("bin/ruby"));
     let mut rubylib = vec![];
     for dir in ["/usr/lib/ruby", "/usr/lib/x86_64-linux-gnu/ruby"] {
         let copy = home.join(dir.strip_prefix("/usr/").unwrap());
