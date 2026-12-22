@@ -104,6 +104,16 @@ pub fn outcome_of(error: GradeError) -> Outcome {
     }
 }
 
+/// `outcome_of`, with the cause of a retry in the log: the outcome keeps only its kind.
+fn logged_outcome(error: GradeError) -> Outcome {
+    let cause = error.to_string();
+    let outcome = outcome_of(error);
+    if let Outcome::Retry(reason) = &outcome {
+        tracing::warn!(?reason, %cause, "run not judged");
+    }
+    outcome
+}
+
 /// What a problem-data error does to a submission, before or during grading: data not there yet waits, an init.yml
 /// this build cannot grade (an unknown key, a refused combination) is refused like an unsupported feature, the rest is
 /// an internal error.
@@ -124,7 +134,7 @@ pub fn judge_submission(
     let outcome = match try_judge(env, problem, submission, reporter) {
         Ok(None) => Outcome::Graded,
         Ok(Some(compile_log)) => Outcome::CompileError(compile_log),
-        Err(error) => outcome_of(error),
+        Err(error) => logged_outcome(error),
     };
     settle(outcome, env.stamps.as_ref(), problem)
 }
@@ -525,6 +535,18 @@ mod tests {
         for (error, outcome) in cases {
             assert_eq!(outcome_of(error), outcome);
         }
+    }
+
+    #[test]
+    fn the_log_names_the_cause_of_a_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("log");
+        let log = tracing_subscriber::fmt().with_writer(std::fs::File::create(&path).unwrap()).finish();
+        let error = GradeError::Sandbox(SandboxError::InheritableFds(vec![3]));
+        let outcome = tracing::subscriber::with_default(log, || logged_outcome(error));
+        assert_eq!(outcome, Outcome::Retry(RetryReason::SandboxFailure));
+        let log = std::fs::read_to_string(path).unwrap();
+        assert!(log.contains("this process holds inheritable fds [3]"), "{log}");
     }
 
     fn plan(yaml: &str) -> CasePlan {

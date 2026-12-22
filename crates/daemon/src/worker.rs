@@ -215,7 +215,10 @@ async fn resolve(deps: &WorkerDeps, a: &Assignment) -> Result<ResolvedProblem, O
         .await
         .map_err(|e| Outcome::InternalError(e.to_string()))?;
     deps.metrics.data_wait.observe(started.elapsed().as_secs_f64());
-    resolved.map_err(outcome_of_data)
+    resolved.map_err(|error| {
+        tracing::warn!(judge = %deps.judge, submission_id = %a.r.submission_id, %error, "problem data not usable");
+        outcome_of_data(error)
+    })
 }
 
 /// What a runner grades.
