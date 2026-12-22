@@ -119,8 +119,8 @@ jobs:
         run: .github/scripts/only-stdio.sh cargo test --locked --no-fail-fast -p judge-sandbox -p judge-grader -p judge-daemon -p judge-cli --features isolate -- --test-threads=1
       - name: selftest (the manifest again through the binary; host copy of languages.toml, every language not selftest_optional required)
         run: |
-          cargo run --locked -q -p judge-cli --features isolate -- selftest --languages languages.toml --testlib assets/testlib \
-            --programs tests/programs --host-languages "$RUNNER_TEMP/languages.host.toml"
+          .github/scripts/only-stdio.sh cargo run --locked -q -p judge-cli --features isolate -- selftest \
+            --languages languages.toml --testlib assets/testlib --programs tests/programs --host-languages "$RUNNER_TEMP/languages.host.toml"
   # Only a push to main or a release tag publishes the image; other runs build it and check that it starts.
   image:
     needs: rust
