@@ -1,4 +1,4 @@
-//! `bridged` checkers: problem-author code compiled and run inside the helper box (docs/grading.md#checkers).
+//! `bridged` checkers: problem-author code compiled and run inside the helper box.
 //! It never runs on the host; it sees only copies of the case input, the output and the answer.
 
 use super::report_window::{End, REPORT_WINDOW, read_report};
@@ -83,7 +83,7 @@ pub fn clip_text(text: &str, max: usize) -> String {
     text[..end].to_string()
 }
 
-/// Time max(10 s, 2 x TL), 1 GiB, one process (docs/grading.md#checkers).
+/// Time max(10 s, 2 x TL), 1 GiB, one process.
 pub fn checker_limits(solution_time_limit_s: f64) -> Limits {
     let time = (2.0 * solution_time_limit_s).max(10.0);
     Limits {
