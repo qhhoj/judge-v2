@@ -77,18 +77,15 @@ impl Default for SandboxConfig {
 }
 
 /// The three channel fds a box receives, in box fd order: 3 = what the peer writes (read end), 4 = what the
-/// peer reads (write end), 5 = the shared memory of a ring channel (read-write; `/dev/null` for plain pipes).
-/// In a ring channel fds 3 and 4 are doorbells; in a pipe channel they carry the frames.
+/// peer reads (write end), 5 = unused (`/dev/null`).
 pub struct ChannelFds {
     pub from_peer: OwnedFd,
     pub to_peer: OwnedFd,
-    pub shared: OwnedFd,
+    pub spare: OwnedFd,
 }
 
-/// The mover: the command starts with the channel fds as its 0/1/2, moves them to 3/4/5 by duplication (so fd 5
-/// keeps the shared memory's read-write mode; reopening it by path would fail on its 0600 mode), points 0/1/2 at
-/// /dev/null, then execs the isolate command line. isolate's own `--stdin/--stdout/--stderr` give the program
-/// its stdio.
+/// The mover: the command starts with the channel fds as its 0/1/2, duplicates them to 3/4/5, points 0/1/2 at
+/// /dev/null, then execs isolate, whose own `--stdin/--stdout/--stderr` give the program its stdio.
 const CHANNEL_MOVER: &str = r#"exec 3<&0 4>&1 5<&2 </dev/null >/dev/null 2>/dev/null; exec "$@""#;
 
 pub struct IsolateBox {
@@ -264,7 +261,7 @@ impl IsolateBox {
         write_new(&self.box_path(name)?, &mut &bytes[..], 0o644)
     }
 
-    /// Like `put_bytes`, but mode 0666: a file the box uid writes in place (the session page).
+    /// Like `put_bytes`, but mode 0666: a file the box uid writes in place.
     pub fn put_writable(&self, name: &str, bytes: &[u8]) -> Result<(), SandboxError> {
         write_new(&self.box_path(name)?, &mut &bytes[..], 0o666)
     }
@@ -395,7 +392,7 @@ impl IsolateBox {
         command
             .stdin(Stdio::from(fds.from_peer))
             .stdout(Stdio::from(fds.to_peer))
-            .stderr(Stdio::from(fds.shared));
+            .stderr(Stdio::from(fds.spare));
         own_session_keyring(&mut command);
         Ok(command)
     }
@@ -819,7 +816,7 @@ esac
             let options = OpenOptions::new().read(true).write(true).create(true).truncate(true).clone();
             options.open(dir.join(name)).unwrap().into()
         };
-        ChannelFds { from_peer: open("wait"), to_peer: open("ring"), shared: open("shared") }
+        ChannelFds { from_peer: open("wait"), to_peer: open("ring"), spare: open("spare") }
     }
 
     #[test]
@@ -836,7 +833,7 @@ esac
         };
         assert_eq!((0..3).map(|fd| field(fd, 1)).collect::<Vec<_>>(), ["/dev/null"; 3]);
         let real = dir.path().canonicalize().unwrap();
-        let expected = ["wait", "ring", "shared"].map(|name| real.join(name).display().to_string());
+        let expected = ["wait", "ring", "spare"].map(|name| real.join(name).display().to_string());
         assert_eq!((3..6).map(|fd| field(fd, 1)).collect::<Vec<_>>(), expected);
         let flags5 = u32::from_str_radix(&field(5, 2), 8).unwrap();
         assert_eq!(flags5 & 0o3, 0o2, "fd 5 keeps O_RDWR: duplicated, never reopened");

@@ -4,7 +4,7 @@
 //! RETRY).
 
 use crate::error::GradeError;
-use crate::session::channel::{PipeChannel, RingChannel};
+use crate::session::channel::PipeChannel;
 use judge_sandbox::ChannelFds;
 use judge_sandbox::drain::{Drain, Drained, Keep};
 use judge_sandbox::error::SandboxError;
@@ -35,8 +35,6 @@ pub enum ChannelPlan {
     /// Two pipes on fds 3/4 of each box (`channel::PipeChannel`, split signature). Both runs must set
     /// `inherit_fds`. Every daemon copy is dropped when the spawn returns.
     Pipes(PipeChannel),
-    /// The ring channel on fds 3/4/5 of each box (`channel::RingChannel`), with the same rules.
-    Ring(RingChannel),
 }
 
 /// One member of a session: the box it runs in and its run.
@@ -88,9 +86,6 @@ pub fn spawn_session(
         ChannelPlan::StdioPipes { contestant_stderr } => spawn_piped(manager, contestant, contestant_stderr)?,
         ChannelPlan::Pipes(pipes) => {
             with_no_drain(spawn_on_fds(manager, contestant, (pipes.jury, pipes.contestant))?)
-        }
-        ChannelPlan::Ring(ring) => {
-            with_no_drain(spawn_on_fds(manager, contestant, (ring.jury, ring.contestant))?)
         }
     };
     Ok(Session { manager, contestant, contestant_stderr, _pass: pass })
@@ -311,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn a_ring_session_whose_second_member_is_refused_starts_neither() {
+    fn a_split_session_whose_second_member_is_refused_starts_neither() {
         let (dirs, manager_box, contestant_box) = two_fake_boxes();
         let manager_run = sleeping_run();
         let contestant_run = RunSpec { inherit_fds: false, ..sleeping_run() }; // command_with_channel refuses it
@@ -319,7 +314,7 @@ mod tests {
         let result = spawn_session(
             &MemberSpec { sandbox: &manager_box, run: &manager_run },
             &MemberSpec { sandbox: &contestant_box, run: &contestant_run },
-            ChannelPlan::Ring(RingChannel::create().unwrap()),
+            ChannelPlan::Pipes(PipeChannel::create().unwrap()),
         );
         assert!(matches!(result, Err(GradeError::Sandbox(_))));
         assert!(started.elapsed() < Duration::from_secs(5), "no member was started and waited out");
@@ -348,7 +343,7 @@ mod tests {
         let mut session = spawn_session(
             &MemberSpec { sandbox: &manager_box, run: &run },
             &MemberSpec { sandbox: &contestant_box, run: &run },
-            ChannelPlan::Ring(RingChannel::create().unwrap()),
+            ChannelPlan::Pipes(PipeChannel::create().unwrap()),
         )
         .expect("the spawn itself succeeds: the command is /bin/sh");
         let waited = wait_all(&mut session, Instant::now() + Duration::from_secs(10));
@@ -356,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn a_ring_session_whose_isolate_writes_no_meta_is_a_sandbox_failure_not_a_stale_verdict() {
+    fn a_split_session_whose_isolate_writes_no_meta_is_a_sandbox_failure_not_a_stale_verdict() {
         let (dirs, manager_box, contestant_box) = two_fake_boxes();
         for (dir, sandbox) in dirs.iter().zip([&manager_box, &contestant_box]) {
             std::fs::write(dir.path().join("quick"), "").unwrap();
@@ -367,7 +362,7 @@ mod tests {
         let mut session = spawn_session(
             &MemberSpec { sandbox: &manager_box, run: &run },
             &MemberSpec { sandbox: &contestant_box, run: &run },
-            ChannelPlan::Ring(RingChannel::create().unwrap()),
+            ChannelPlan::Pipes(PipeChannel::create().unwrap()),
         )
         .unwrap();
         wait_all(&mut session, Instant::now() + Duration::from_secs(10)).unwrap();
