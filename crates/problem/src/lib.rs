@@ -10,3 +10,4 @@ pub mod resolve;
 pub mod short_circuit;
 pub mod verdict;
 mod zip_directory;
+pub mod zip_names;

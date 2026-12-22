@@ -133,7 +133,7 @@ fn run_with(
         let mut entry = archive.by_index(index).unwrap();
         let mut text = String::new();
         entry.read_to_string(&mut text).unwrap();
-        entries.push((entry.name().to_string(), text));
+        entries.push((entry.name().unwrap().into_owned(), text));
     }
     Ok(entries)
 }

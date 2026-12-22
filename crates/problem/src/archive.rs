@@ -1,9 +1,11 @@
-//! Zip extraction under limits: no traversal, no symlinks, no lying sizes, and only archives the backend's reader
-//! reads the same way.
+//! Zip extraction under limits: no traversal, no symlinks, no lying sizes, and only the central directory that the
+//! backend's reader reads.
 
 use crate::data_version::DataError;
+use crate::zip_names::entry_name;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
+use zip::read::ZipFileEntry;
 
 #[derive(Debug, Clone)]
 pub struct ZipLimits {
@@ -49,43 +51,13 @@ fn safe_relative(name: &str) -> Result<PathBuf, DataError> {
     Ok(path.to_path_buf())
 }
 
-const S_IFMT: u32 = 0o170000;
-const S_IFLNK: u32 = 0o120000;
-const UNICODE_PATH: u16 = 0x7075;
-const UNICODE_PATH_VERSION: u8 = 1;
-
-/// The data of each Info-ZIP Unicode Path field among an entry's extra fields.
-fn unicode_paths(mut extra: &[u8]) -> Vec<&[u8]> {
-    let mut fields = Vec::new();
-    while let [id_low, id_high, len_low, len_high, rest @ ..] = extra {
-        let len = usize::from(u16::from_le_bytes([*len_low, *len_high])).min(rest.len());
-        if u16::from_le_bytes([*id_low, *id_high]) == UNICODE_PATH {
-            fields.push(&rest[..len]);
-        }
-        extra = &rest[len..];
-    }
-    fields
-}
-
-/// The crate names an entry after its last Unicode Path field of any version, the backend after the first
-/// version-1 one: only a single version-1 field names it the same on both.
-fn unicode_path_agrees(extra: Option<&[u8]>) -> bool {
-    match unicode_paths(extra.unwrap_or_default()).as_slice() {
-        [] => true,
-        [field] => field.first() == Some(&UNICODE_PATH_VERSION),
-        _ => false,
-    }
-}
-
 /// Where the entry goes, or why the judge refuses it.
-fn entry_path(entry: &zip::read::ZipFile) -> Result<PathBuf, DataError> {
-    if entry.unix_mode().is_some_and(|mode| mode & S_IFMT == S_IFLNK) {
-        return Err(archive_error(format!("symlink entry {:?}", entry.name())));
+fn entry_path(entry: &ZipFileEntry<'_>) -> Result<PathBuf, DataError> {
+    let name = entry_name(entry);
+    if entry.is_symlink() {
+        return Err(archive_error(format!("symlink entry {name:?}")));
     }
-    if !unicode_path_agrees(entry.extra_data()) {
-        return Err(archive_error(format!("entry {:?} has an ambiguous Unicode path", entry.name())));
-    }
-    safe_relative(entry.name())
+    safe_relative(&name)
 }
 
 /// Opens the archive at the central directory its end records name, the one the backend read.
@@ -108,15 +80,15 @@ pub fn extract_zip(zip: &Path, into: &Path, limits: &ZipLimits) -> Result<(), Da
     let mut budget = limits.max_total_bytes;
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index).map_err(archive_error)?;
-        let relative = entry_path(&entry)?;
+        let relative = entry_path(&entry.entry())?;
         if entry.is_dir() {
             std::fs::create_dir_all(into.join(&relative))?;
             continue;
         }
         let declared = entry.size();
-        let written = copy_entry(&mut entry, &into.join(relative), budget)?;
+        let written = copy_entry(&mut entry, &into.join(&relative), budget)?;
         if written != declared {
-            return Err(archive_error(format!("entry {:?} is not its declared size", entry.name())));
+            return Err(archive_error(format!("entry {relative:?} is not its declared size")));
         }
         budget -= written;
     }
@@ -175,17 +147,19 @@ mod tests {
 
     #[test]
     fn an_entry_whose_bytes_differ_from_its_declared_size_is_refused() {
-        let zip = zip_with(&[("1.out", b"1\n2\n")]);
-        patched(&zip, |bytes| {
-            let at = central_record(bytes, b"1.out");
-            bytes[at + 24..at + 28].copy_from_slice(&2u32.to_le_bytes());
-        });
-        let out = tempfile::tempdir().unwrap();
-        assert!(matches!(extract_zip(zip.path(), out.path(), &limits()), Err(DataError::Archive(_))));
+        for declared in [2u32, 5] {
+            let zip = zip_with(&[("1.out", b"1\n2\n")]);
+            patched(&zip, |bytes| {
+                let at = central_record(bytes, b"1.out");
+                bytes[at + 24..at + 28].copy_from_slice(&declared.to_le_bytes());
+            });
+            let out = tempfile::tempdir().unwrap();
+            assert!(extract_zip(zip.path(), out.path(), &limits()).is_err(), "{declared}");
+        }
     }
 
-    /// The crate fails on `z/` (an AES method with no AES field) and falls back to an end record hidden in `z/`'s
-    /// central extra field, which names the same directory with only its first two records.
+    /// The crate fails on `z/` (a truncated extra field) and, as the last end record's size is wrong, falls back
+    /// to one hidden in `z/`'s central extra field, which names only the directory's first two records.
     #[test]
     fn a_fallback_end_record_naming_fewer_records_is_refused() {
         const PLACEHOLDER: u16 = 0x4242;
@@ -196,14 +170,17 @@ mod tests {
             writer.write_all(b"1\n").unwrap();
         }
         let mut options = zip::write::FullFileOptions::default();
-        options.add_extra_data(PLACEHOLDER, vec![0; 22].into_boxed_slice(), true).unwrap();
+        options.add_extra_field(PLACEHOLDER, vec![0; 22].into_boxed_slice(), true).unwrap();
+        options.add_extra_field(PLACEHOLDER, Vec::new().into_boxed_slice(), true).unwrap();
         writer.add_directory("z/", options).unwrap();
         writer.finish().unwrap();
         patched(&file, |bytes| {
             let start = bytes.len() - 22 + 16;
             let directory = u32::from_le_bytes(bytes[start..start + 4].try_into().unwrap());
             let at = central_record(bytes, b"z/");
-            bytes[at + 10..at + 12].copy_from_slice(&99u16.to_le_bytes());
+            let second_len = at + 46 + 2 + 4 + 22 + 2;
+            bytes[second_len..second_len + 2].fill(0xff);
+            bytes[start - 4] -= 1;
             let field = at + 46 + 2 + 4;
             let fake = [
                 &0x0605_4b50u32.to_le_bytes()[..],
@@ -214,7 +191,8 @@ mod tests {
             bytes[field..field + 22].copy_from_slice(&fake.concat());
         });
         let out = tempfile::tempdir().unwrap();
-        assert!(matches!(extract_zip(file.path(), out.path(), &limits()), Err(DataError::Archive(_))));
+        let refused = extract_zip(file.path(), out.path(), &limits()).unwrap_err().to_string();
+        assert!(refused.contains("not the one the end records name"), "{refused}");
     }
 
     #[test]

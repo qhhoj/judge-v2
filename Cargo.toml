@@ -41,7 +41,7 @@ judge-interface = { path = "crates/interface" }
 conformance = { path = "crates/conformance" }
 anyhow = "1"
 toml = "0.8"
-zip = { version = "2", default-features = false, features = ["deflate"] }
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 sha2 = "0.10"
 hex = "0.4"
 clap = { version = "4", features = ["derive"] }

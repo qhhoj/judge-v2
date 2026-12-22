@@ -1,6 +1,7 @@
 //! Submissions that are outputs, not programs.
 
 use crate::error::GradeError;
+use judge_problem::zip_names::entry_name;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::Read;
@@ -69,14 +70,14 @@ const MAX_RELAYOUT_ROOTS: usize = 8;
 impl OutputSource {
     /// The OUTPUT zip at `path`, lined up with the problem's case `out` names (`ZipIndex::align`).
     pub fn zip(path: PathBuf, case_names: &[&str]) -> Result<OutputSource, GradeError> {
-        let mut archive = zip::ZipArchive::new(File::open(&path)?).map_err(zip_error)?;
+        let archive = zip::ZipArchive::new(File::open(&path)?).map_err(zip_error)?;
         if archive.len() > MAX_OUTPUT_ENTRIES {
             return Err(GradeError::Io(format!("output zip has more than {MAX_OUTPUT_ENTRIES} entries")));
         }
         let (mut by_path, mut by_last) = (HashMap::new(), HashMap::new());
         for index in 0..archive.len() {
-            let entry = archive.by_index_raw(index).map_err(zip_error)?;
-            let Some(clean) = clean_path(entry.name()).filter(|_| entry.is_file()) else { continue };
+            let entry = archive.by_index_data(index).map_err(zip_error)?;
+            let Some(clean) = clean_path(&entry_name(&entry)).filter(|_| entry.is_file()) else { continue };
             by_last.entry(last_segment(&clean).to_string()).or_insert(index);
             by_path.entry(clean).or_insert(index);
         }
@@ -374,22 +375,20 @@ mod tests {
         let dest = dir.path().join("o");
         let good = stored_zip(b"hello world\n");
         assert_eq!(answer_of(&good, &dest).unwrap(), 12);
-        let mut bad_checksum = good.clone();
-        let at = position(&bad_checksum, b"hello");
-        bad_checksum[at] = b'j';
-        assert!(matches!(answer_of(&bad_checksum, &dest), Err(GradeError::UnreadableSubmission(_))));
-        let mut bzip2 = good.clone();
-        let central = position(&bzip2, b"PK\x01\x02");
-        for at in [8, central + 10] {
-            bzip2[at..at + 2].copy_from_slice(&12u16.to_le_bytes()); // compression method 12: bzip2, not built in
+        let (content, central) = (position(&good, b"hello"), position(&good, b"PK\x01\x02"));
+        let damages: [(&str, &[usize], u8); 4] = [
+            ("no local header", &[0], 0),
+            ("content of another checksum", &[content], b'j'),
+            ("method 12, bzip2, is not built in", &[8, central + 10], 12),
+            ("flag 1: encrypted", &[6, central + 8], 1),
+        ];
+        for (damage, places, value) in damages {
+            let mut bytes = good.clone();
+            for &at in places {
+                bytes[at] = value;
+            }
+            assert!(matches!(answer_of(&bytes, &dest), Err(GradeError::UnreadableSubmission(_))), "{damage}");
         }
-        assert!(matches!(answer_of(&bzip2, &dest), Err(GradeError::UnreadableSubmission(_))));
-        let mut encrypted = good;
-        let central = position(&encrypted, b"PK\x01\x02");
-        for at in [6, central + 8] {
-            encrypted[at] |= 1; // general purpose flag bit 0: encrypted
-        }
-        assert!(matches!(answer_of(&encrypted, &dest), Err(GradeError::UnreadableSubmission(_))));
     }
 
     #[test]
