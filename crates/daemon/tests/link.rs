@@ -71,6 +71,7 @@ struct Harness {
     stop: watch::Sender<bool>,
     drain: watch::Sender<bool>,
     connection: Arc<RwLock<Option<Connection>>>,
+    metrics: Arc<Metrics>,
     _key: tempfile::TempDir,
 }
 
@@ -87,6 +88,7 @@ async fn harness(full: bool) -> Harness {
     let (stop, stop_rx) = watch::channel(false);
     let (drain, drain_rx) = watch::channel(false);
     let connection: Arc<RwLock<Option<Connection>>> = Default::default();
+    let metrics = Arc::new(Metrics::new());
     let ctx = LinkContext {
         config: Arc::new(config),
         outboxes: outboxes.clone(),
@@ -98,11 +100,11 @@ async fn harness(full: bool) -> Harness {
             features: vec![],
         },
         connection: connection.clone(),
-        metrics: Arc::new(Metrics::new()),
+        metrics: metrics.clone(),
         draining: drain_rx,
     };
     let link = tokio::spawn(run_link(ctx, stop_rx));
-    Harness { link, bridge, outboxes, pool, stop, drain, connection, _key: key }
+    Harness { link, bridge, outboxes, pool, stop, drain, connection, metrics, _key: key }
 }
 
 fn welcome(resume: Vec<v1::Resume>) -> BridgeMessage {
@@ -207,6 +209,18 @@ fn finals(messages: &[v1::JudgeMessage], id: &str) -> Vec<(u32, i32)> {
             _ => None,
         })
         .collect()
+}
+
+#[tokio::test]
+async fn a_lost_session_counts_as_a_reconnect_and_a_stop_does_not() {
+    let h = harness(false).await;
+    eventually(|| h.bridge.session_count() == 1).await;
+    h.bridge.hang_up(0);
+    eventually(|| h.bridge.session_count() == 2).await;
+    assert_eq!(h.metrics.reconnects.get(), 1);
+    h.stop.send(true).unwrap();
+    h.link.await.unwrap();
+    assert_eq!(h.metrics.reconnects.get(), 1);
 }
 
 #[tokio::test]

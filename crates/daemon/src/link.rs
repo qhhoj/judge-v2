@@ -107,7 +107,7 @@ pub fn authed<T>(config: &Config, message: T) -> Result<tonic::Request<T>, LinkE
 }
 
 /// Runs sessions until `stop` turns true; reconnects with backoff. A welcomed session ends its stream after
-/// `Draining` and waits up to `CLOSE` for the bridge to end it (issue #94); one still connecting is cut at once.
+/// `Draining` and waits up to `CLOSE` for the bridge to end it; one still connecting is cut at once.
 pub async fn run_link(ctx: LinkContext, mut stop: watch::Receiver<bool>) {
     let reconnect = &ctx.config.reconnect;
     let mut backoff =
@@ -120,6 +120,9 @@ pub async fn run_link(ctx: LinkContext, mut stop: watch::Receiver<bool>) {
             backoff.reset();
         }
         end_session(&ctx).await;
+        if !*stop.borrow() {
+            ctx.metrics.reconnects.inc();
+        }
         until_stopped(tokio::time::sleep(backoff.next_delay()), &mut stop).await;
     }
 }
@@ -152,7 +155,6 @@ async fn end_session(ctx: &LinkContext) {
     *ctx.connection.write().await = None;
     ctx.pool.cancel_generations();
     ctx.outboxes.drop_never_acked();
-    ctx.metrics.reconnects.inc();
 }
 
 /// What a session's loop watches besides the stream: the drain signal, stop, and the idle deadline.
