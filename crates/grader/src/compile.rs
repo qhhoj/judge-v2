@@ -114,8 +114,8 @@ pub fn build(sandbox: &mut IsolateBox, job: &CompileJob, into: &Path) -> Result<
     }
 }
 
-fn read_log(sandbox: &IsolateBox, name: &str) -> Vec<u8> {
-    sandbox.read_output(name, MAX_LOG_BYTES as u64).unwrap_or_default()
+fn read_log(sandbox: &IsolateBox, name: &str) -> Result<Vec<u8>, SandboxError> {
+    sandbox.read_output_if_left(name, MAX_LOG_BYTES as u64)
 }
 
 /// Ok(log) when the compiler succeeded, Err(log) for a compile error.
@@ -134,8 +134,8 @@ fn run_compiler(
         inherit_fds: false,
     };
     let meta = sandbox.run(&spec)?;
-    let mut log = read_log(sandbox, LOG);
-    log.extend(read_log(sandbox, ERR));
+    let mut log = read_log(sandbox, LOG)?;
+    log.extend(read_log(sandbox, ERR)?);
     let mut log = clip_log(&log);
     match classify(&meta, OutputUse::UNMEASURED, &spec.limits) {
         RunVerdict::Ok => Ok(Ok(log)),

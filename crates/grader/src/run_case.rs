@@ -8,6 +8,7 @@ use crate::program::Program;
 use judge_problem::init::is_plain_box_name;
 use judge_sandbox::classify::{OutputUse, RunVerdict, classify};
 use judge_sandbox::drain::{Drained, Keep};
+use judge_sandbox::error::SandboxError;
 use judge_sandbox::meta::{MemoryCount, Meta};
 use judge_sandbox::pinned_input::PinnedInput;
 use judge_sandbox::sealed_input::sealed_copy;
@@ -189,14 +190,8 @@ fn stage(
 }
 
 /// The file I/O output's box file: the one of that name in any letter case.
-fn found_output(sandbox: &IsolateBox, name: &str) -> String {
-    sandbox.find_ignoring_case(name).ok().flatten().unwrap_or_else(|| name.to_string())
-}
-
-/// The output: the drained stdout, or with file I/O the box file of that name in any letter case.
-fn output_bytes(sandbox: &IsolateBox, output_file: Option<&str>, stdout: Drained, cap: u64) -> Vec<u8> {
-    let Some(name) = output_file else { return stdout.kept };
-    sandbox.read_output(&found_output(sandbox, name), cap + 1).unwrap_or_default()
+fn found_output(sandbox: &IsolateBox, name: &str) -> Result<String, SandboxError> {
+    Ok(sandbox.find_ignoring_case(name)?.unwrap_or_else(|| name.to_string()))
 }
 
 pub fn run_case(
@@ -221,12 +216,16 @@ pub fn run_case(
     let spec = run_spec(runnable, layout, io.output_cap);
     let mut run = sandbox.run_drained(&spec, stdin, (drains, output_file.is_some()))?;
     drop(pin);
-    if let (Some(name), Some(sample)) = (output_file.as_deref(), run.memory) {
-        let out_kib = file_io_memory::output_kib(sandbox, &found_output(sandbox, name));
+    let found = output_file.map(|name| found_output(sandbox, &name)).transpose()?;
+    if let (Some(found), Some(sample)) = (&found, run.memory) {
+        let out_kib = file_io_memory::output_kib(sandbox, found);
         file_io_memory::apply(&mut run.meta, sample, out_kib);
     }
     let cut = run.stdout.cut || run.stderr.cut;
-    let written = output_bytes(sandbox, output_file.as_deref(), run.stdout, io.output_cap);
+    let written = match &found {
+        Some(found) => sandbox.read_output_if_left(found, io.output_cap + 1)?,
+        None => run.stdout.kept,
+    };
     std::fs::write(output, &written)?;
     let output_len = written.len() as u64;
     let usage = OutputUse { written: output_len, cap: io.output_cap, cut, memory: MemoryCount::CgroupPeak };

@@ -105,15 +105,15 @@ fn stage(sandbox: &mut IsolateBox, run: &ProgramRun) -> Result<(), GradeError> {
 fn collect_stdout(sandbox: &IsolateBox, dest: &Path, cap: u64) -> Result<u64, GradeError> {
     let mut target = File::create(dest)?;
     // a program that replaced its stdout file with a symlink or a fifo has written nothing we read
-    let Ok(file) = sandbox.open_output(STDOUT_FILE) else { return Ok(0) };
+    let Some(file) = sandbox.open_output_if_left(STDOUT_FILE)? else { return Ok(0) };
     let copied = std::io::copy(&mut file.take(cap + 1), &mut target)?;
     target.flush()?;
     Ok(copied)
 }
 
-fn collect_stderr(sandbox: &IsolateBox) -> String {
-    let bytes = sandbox.read_output(STDERR_FILE, MAX_STDERR_BYTES).unwrap_or_default();
-    String::from_utf8_lossy(&bytes).trim().to_string()
+fn collect_stderr(sandbox: &IsolateBox) -> Result<String, GradeError> {
+    let bytes = sandbox.read_output_if_left(STDERR_FILE, MAX_STDERR_BYTES)?;
+    Ok(String::from_utf8_lossy(&bytes).trim().to_string())
 }
 
 pub fn run_program(sandbox: &mut IsolateBox, run: &ProgramRun) -> Result<ProgramExit, GradeError> {
@@ -126,7 +126,7 @@ pub fn run_program(sandbox: &mut IsolateBox, run: &ProgramRun) -> Result<Program
     };
     let verdict =
         classify(&meta, OutputUse { written, cap: run.output_cap, ..OutputUse::UNMEASURED }, &spec.limits);
-    Ok(ProgramExit { verdict, stderr: collect_stderr(sandbox) })
+    Ok(ProgramExit { verdict, stderr: collect_stderr(sandbox)? })
 }
 
 #[cfg(test)]
