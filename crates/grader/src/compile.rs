@@ -131,7 +131,6 @@ fn run_compiler(
         env: job.env.clone(),
         dirs: job.dirs.clone(),
         preload: job.preload.clone(),
-        inherit_fds: false,
     };
     let meta = sandbox.run(&spec)?;
     let mut log = read_log(sandbox, LOG)?;
@@ -245,7 +244,6 @@ mod tests {
                 env: vec![],
                 dirs,
                 preload: vec![],
-                inherit_fds: false,
             };
             isolate_args(0, &spec, Path::new("/m"), (Path::new("/d"), None))
         };

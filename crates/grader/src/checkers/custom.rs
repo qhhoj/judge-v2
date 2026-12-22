@@ -185,7 +185,6 @@ impl CustomChecker {
             env: self.program.env.clone(),
             dirs: self.program.dirs.clone(),
             preload: self.program.preload.clone(),
-            inherit_fds: false,
         }
     }
 

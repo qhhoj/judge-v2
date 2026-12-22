@@ -79,9 +79,6 @@ pub struct RunSpec {
     /// Runtime files the judge reads into the page cache before the run (`preload`), so the box is not charged
     /// for them.
     pub preload: Vec<String>,
-    /// `--inherit-fds`: the box keeps the fds the command was started with (only `command_with_channel` sets it;
-    /// isolate otherwise closes every fd above 2).
-    pub inherit_fds: bool,
 }
 
 /// Most cgroup room a run gets above its memory limit for the page cache of the files it writes.
@@ -153,9 +150,6 @@ pub fn isolate_args(
         args.push(format!("--dir={READ_ONLY_DIR}={}:noexec", dir.display()));
         args.push("--special-files".into());
     }
-    if spec.inherit_fds {
-        args.push("--inherit-fds".into());
-    }
     args.extend(["--run".into(), "--".into()]);
     args.extend(spec.argv.iter().cloned());
     args
@@ -178,7 +172,6 @@ mod tests {
             env: vec![],
             dirs: vec!["/opt/jdk".into()],
             preload: vec![],
-            inherit_fds: false,
         }
     }
 
@@ -248,19 +241,5 @@ mod tests {
             )
         };
         assert_eq!([wall_ms(0.5), wall_ms(1.0), wall_ms(2.0)], [2500, 4000, 7000]);
-    }
-
-    #[test]
-    fn inherited_fds_are_asked_for_only_by_a_channel_run() {
-        let plain = isolate_args(0, &spec(), Path::new("/m"), (Path::new("/d"), None));
-        assert!(!has(&plain, "--inherit-fds"));
-        let channel = isolate_args(
-            0,
-            &RunSpec { inherit_fds: true, ..spec() },
-            Path::new("/m"),
-            (Path::new("/d"), None),
-        );
-        let run = channel.iter().position(|a| a == "--run").unwrap();
-        assert_eq!(channel[run - 1], "--inherit-fds", "an isolate option, before --run");
     }
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # only-stdio.sh CMD...: runs CMD with no inheritable fd above 2. The GitHub runner passes extra fds to each step;
-# channel runs (isolate --inherit-fds) refuse to start while the process holds one, as the judge's systemd unit
-# guarantees in production. Close-on-exec fds are left alone: they never reach CMD.
+# the tests then start with the descriptors the judge's systemd unit gives it in production. Close-on-exec fds are
+# left alone: they never reach CMD.
 set -eu
 for fd in $(ls /proc/$$/fd); do
   [ "$fd" -gt 2 ] || continue

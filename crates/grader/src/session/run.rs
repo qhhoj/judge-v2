@@ -1,11 +1,9 @@
-//! Spawning a session and waiting for it. The daemon creates the channel, hands each child its ends and drops its
+//! Spawning a session and waiting for it. The daemon creates the pipes, hands each child its ends and drops its
 //! own copies before returning, so a side that exits gives the other EOF. A pair that blocks on each other is
 //! ended by the sandbox wall limits; the host deadline kills what is left if a limit does not fire (the error is
 //! RETRY).
 
 use crate::error::GradeError;
-use crate::session::channel::PipeChannel;
-use judge_sandbox::ChannelFds;
 use judge_sandbox::drain::{Drain, Drained, Keep};
 use judge_sandbox::error::SandboxError;
 use judge_sandbox::spec::{Limits, RunSpec};
@@ -17,25 +15,14 @@ use std::time::{Duration, Instant};
 const DEADLINE_SLACK: Duration = Duration::from_secs(5);
 /// isolate's documented exit statuses for a run it carried out: 0 (the program exited 0) and 1 (the program
 /// failed; the meta file says how). Anything else means isolate did not run properly and its meta file does not
-/// describe the run: 2 is isolate's own error, 126/127 come from the channel mover shell or `taskset` failing to
-/// exec it, and a signal killed it.
+/// describe the run: 2 is isolate's own error, 126/127 come from `taskset` failing to exec it,
+/// and a signal killed it.
 const ISOLATE_RAN: [i32; 2] = [0, 1];
 const POLL: Duration = Duration::from_millis(2);
 /// isolate resets signal dispositions inside the box, so a jury program is started through a shell that
 /// ignores SIGPIPE and execs it: a last write to a contestant that already exited fails with EPIPE, and the
 /// jury program still reaches its own verdict instead of dying.
 const IGNORE_SIGPIPE: [&str; 3] = ["/bin/sh", "-c", "trap '' PIPE; exec \"$0\" \"$@\""];
-
-/// How the manager and the contestant are joined.
-pub enum ChannelPlan {
-    /// Two pipes, each side's stdin reads what the other writes to its stdout (interactive problems). The
-    /// contestant's stderr is drained when `contestant_stderr` says what to keep of it (`drain`); its run's
-    /// stdio must then not name stderr.
-    StdioPipes { contestant_stderr: Option<Keep> },
-    /// Two pipes on fds 3/4 of each box (`channel::PipeChannel`, split signature). Both runs must set
-    /// `inherit_fds`. Every daemon copy is dropped when the spawn returns.
-    Pipes(PipeChannel),
-}
 
 /// One member of a session: the box it runs in and its run.
 pub struct MemberSpec<'a> {
@@ -75,24 +62,16 @@ pub fn ignoring_sigpipe(argv: Vec<String>) -> Vec<String> {
     IGNORE_SIGPIPE.iter().map(|part| part.to_string()).chain(argv).collect()
 }
 
-/// Both members start under one pass of the run gate, held until the session drops.
+/// Two pipes cross each side's stdin and stdout, under one run gate pass held until the session drops.
+/// With `keep_stderr` the contestant's stderr is drained, so its run's stdio must not name stderr.
 pub fn spawn_session(
     manager: &MemberSpec,
     contestant: &MemberSpec,
-    channel: ChannelPlan,
+    keep_stderr: Option<Keep>,
 ) -> Result<Session, GradeError> {
     let pass = contestant.sandbox.run_pass()?;
-    let (manager, contestant, contestant_stderr) = match channel {
-        ChannelPlan::StdioPipes { contestant_stderr } => spawn_piped(manager, contestant, contestant_stderr)?,
-        ChannelPlan::Pipes(pipes) => {
-            with_no_drain(spawn_on_fds(manager, contestant, (pipes.jury, pipes.contestant))?)
-        }
-    };
+    let (manager, contestant, contestant_stderr) = spawn_piped(manager, contestant, keep_stderr)?;
     Ok(Session { manager, contestant, contestant_stderr, _pass: pass })
-}
-
-fn with_no_drain((manager, contestant): (Child, Child)) -> (Child, Child, Option<Drain>) {
-    (manager, contestant, None)
 }
 
 /// The contestant's stderr: a pipe drained up to its run's file size limit, or /dev/null.
@@ -129,28 +108,6 @@ fn spawn_piped(
         .spawn();
     match contestant_child {
         Ok(child) => Ok((manager_child, child, drain)),
-        Err(error) => {
-            let _ = manager_child.kill();
-            let _ = manager_child.wait();
-            Err(error.into())
-        }
-    }
-}
-
-/// Both command lines are built before either is spawned, so a refused one leaves no isolate running; a failed
-/// second spawn kills and reaps the first. The fds are consumed: they move into the two commands and close in
-/// the daemon when the commands drop, so a box never keeps a peer's end open.
-fn spawn_on_fds(
-    manager: &MemberSpec,
-    contestant: &MemberSpec,
-    (jury, contestant_fds): (ChannelFds, ChannelFds),
-) -> Result<(Child, Child), GradeError> {
-    let mut manager_command = manager.sandbox.command_with_channel(manager.run, jury)?;
-    let mut contestant_command = contestant.sandbox.command_with_channel(contestant.run, contestant_fds)?;
-    let mut manager_child = manager_command.spawn()?;
-    drop(manager_command); // the daemon's copies of the jury's fds close now
-    match contestant_command.spawn() {
-        Ok(child) => Ok((manager_child, child)),
         Err(error) => {
             let _ = manager_child.kill();
             let _ = manager_child.wait();
@@ -253,7 +210,7 @@ mod tests {
     }
 
     #[test]
-    fn a_mover_that_cannot_exec_isolate_is_an_error() {
+    fn a_taskset_that_cannot_exec_isolate_is_an_error() {
         for code in ["126", "127"] {
             let (mut a, mut b) = (spawn("true", &[]), spawn("sh", &["-c", &format!("exit {code}")]));
             let result = wait_children(&mut [&mut a, &mut b], Instant::now() + Duration::from_secs(60));
@@ -285,7 +242,6 @@ mod tests {
             env: vec![],
             dirs: vec![],
             preload: vec![],
-            inherit_fds: true,
         }
     }
 
@@ -296,25 +252,17 @@ mod tests {
         (dirs, manager_box, contestant_box)
     }
 
-    /// Both boxes opened through the fake, which is then deleted: the mover's `exec` of isolate finds nothing.
-    fn two_boxes_with_missing_isolate() -> (Vec<tempfile::TempDir>, IsolateBox, IsolateBox) {
-        let (dirs, manager_box, contestant_box) = two_fake_boxes();
-        for dir in &dirs {
-            std::fs::remove_file(dir.path().join("isolate")).unwrap();
-        }
-        (dirs, manager_box, contestant_box)
-    }
-
     #[test]
-    fn a_split_session_whose_second_member_is_refused_starts_neither() {
+    fn a_session_whose_drained_stderr_is_also_redirected_starts_neither() {
         let (dirs, manager_box, contestant_box) = two_fake_boxes();
         let manager_run = sleeping_run();
-        let contestant_run = RunSpec { inherit_fds: false, ..sleeping_run() }; // command_with_channel refuses it
+        let mut contestant_run = sleeping_run();
+        contestant_run.stdio.stderr = Some("kept".into());
         let started = Instant::now();
         let result = spawn_session(
             &MemberSpec { sandbox: &manager_box, run: &manager_run },
             &MemberSpec { sandbox: &contestant_box, run: &contestant_run },
-            ChannelPlan::Pipes(PipeChannel::create().unwrap()),
+            Some(Keep::first(16)),
         );
         assert!(matches!(result, Err(GradeError::Sandbox(_))));
         assert!(started.elapsed() < Duration::from_secs(5), "no member was started and waited out");
@@ -337,21 +285,7 @@ mod tests {
     }
 
     #[test]
-    fn an_isolate_binary_missing_behind_the_mover_is_a_sandbox_error() {
-        let (_dirs, manager_box, contestant_box) = two_boxes_with_missing_isolate();
-        let run = sleeping_run();
-        let mut session = spawn_session(
-            &MemberSpec { sandbox: &manager_box, run: &run },
-            &MemberSpec { sandbox: &contestant_box, run: &run },
-            ChannelPlan::Pipes(PipeChannel::create().unwrap()),
-        )
-        .expect("the spawn itself succeeds: the command is /bin/sh");
-        let waited = wait_all(&mut session, Instant::now() + Duration::from_secs(10));
-        assert!(matches!(waited, Err(GradeError::Sandbox(SandboxError::Isolate(_)))), "{waited:?}");
-    }
-
-    #[test]
-    fn a_split_session_whose_isolate_writes_no_meta_is_a_sandbox_failure_not_a_stale_verdict() {
+    fn a_session_whose_isolate_writes_no_meta_is_a_sandbox_failure_not_a_stale_verdict() {
         let (dirs, manager_box, contestant_box) = two_fake_boxes();
         for (dir, sandbox) in dirs.iter().zip([&manager_box, &contestant_box]) {
             std::fs::write(dir.path().join("quick"), "").unwrap();
@@ -362,7 +296,7 @@ mod tests {
         let mut session = spawn_session(
             &MemberSpec { sandbox: &manager_box, run: &run },
             &MemberSpec { sandbox: &contestant_box, run: &run },
-            ChannelPlan::Pipes(PipeChannel::create().unwrap()),
+            None,
         )
         .unwrap();
         wait_all(&mut session, Instant::now() + Duration::from_secs(10)).unwrap();

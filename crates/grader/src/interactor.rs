@@ -2,7 +2,7 @@
 //!
 //! The solution runs in its box and the interactor, which is problem-author code, in the helper box.
 //! The daemon only creates the pipes and hands one end of each to a child as its stdio; it never reads or
-//! writes them (it only drains a kept stderr of the solution, `session::run::ChannelPlan::StdioPipes`). The parent's copies are closed as soon as both children are spawned, so a side that exits
+//! writes them (it only drains a kept stderr of the solution, `session::run::spawn_session`). The parent's copies are closed as soon as both children are spawned, so a side that exits
 //! gives the other EOF. A pair that blocks on each other is ended by the sandbox wall-time limits; a host
 //! deadline on top of that kills both isolate processes if a limit does not fire.
 //!
@@ -21,9 +21,7 @@ use crate::run_case::{
     solution_limits,
 };
 use crate::session::files::save_box_file;
-use crate::session::run::{
-    ChannelPlan, MemberSpec, host_deadline, ignoring_sigpipe, spawn_session, wait_all,
-};
+use crate::session::run::{MemberSpec, host_deadline, ignoring_sigpipe, spawn_session, wait_all};
 use crate::session::score::{MANAGER_STDERR, testlib_score};
 use crate::session::verdict::{MemberRun, interactor_failed, solution_wins, stalled_by_jury};
 use judge_sandbox::classify::{OutputUse, RunVerdict, classify};
@@ -73,7 +71,7 @@ pub fn interactor_limits(solution: &Limits) -> Limits {
 
 fn solution_spec(x: &Interaction) -> RunSpec {
     let (program, limits) = (x.solution.program, x.solution.limits);
-    // A kept stderr is drained (`session::run::ChannelPlan::StdioPipes`)
+    // A kept stderr is drained (`session::run::spawn_session`)
     let stderr = (!keeps_stderr(program)).then(|| "/dev/null".to_string());
     RunSpec {
         argv: expand(&program.run, &Placeholders { memory_kib: limits.memory_kib, class: None }),
@@ -82,7 +80,6 @@ fn solution_spec(x: &Interaction) -> RunSpec {
         env: program.env.clone(),
         dirs: contestant_dirs(program),
         preload: program.preload.clone(),
-        inherit_fds: false,
     }
 }
 
@@ -98,7 +95,6 @@ fn interactor_spec(x: &Interaction, solution: &Limits) -> RunSpec {
         env: x.interactor.env.clone(),
         dirs: x.interactor.dirs.clone(),
         preload: x.interactor.preload.clone(),
-        inherit_fds: false,
     }
 }
 
@@ -121,7 +117,7 @@ pub fn interact(mut boxes: Boxes, x: &Interaction) -> Result<Interactive, GradeE
     let manager = MemberSpec { sandbox: &*boxes.helper, run: &interactor };
     let contestant = MemberSpec { sandbox: &*boxes.solution, run: &solution };
     let contestant_stderr = keeps_stderr(x.solution.program).then_some(STDERR_KEEP);
-    let mut session = spawn_session(&manager, &contestant, ChannelPlan::StdioPipes { contestant_stderr })?;
+    let mut session = spawn_session(&manager, &contestant, contestant_stderr)?;
     wait_all(&mut session, host_deadline(&interactor.limits))?;
     let stderr = session.contestant_stderr()?;
     decide(&boxes, x, &stderr, (&solution.limits, &interactor.limits))

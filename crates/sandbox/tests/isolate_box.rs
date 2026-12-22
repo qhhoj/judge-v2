@@ -20,7 +20,6 @@ fn spec(argv: &[&str], memory_kib: u64) -> RunSpec {
         env: vec![],
         dirs: vec![],
         preload: vec![],
-        inherit_fds: false,
     }
 }
 

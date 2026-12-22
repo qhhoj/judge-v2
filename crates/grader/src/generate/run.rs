@@ -79,7 +79,6 @@ fn spec_of(run: &ProgramRun) -> RunSpec {
         env: run.program.env.clone(),
         dirs: run.program.dirs.clone(),
         preload: run.program.preload.clone(),
-        inherit_fds: false,
     }
 }
 

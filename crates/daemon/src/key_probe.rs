@@ -66,7 +66,6 @@ pub fn check(config: &Config, sandbox: &SandboxConfig, probe_box: u32) -> anyhow
         env: Vec::new(),
         dirs: Vec::new(),
         preload: Vec::new(),
-        inherit_fds: false,
     };
     let meta = probe.run(&spec).context("the key probe run")?;
     let answer = String::from_utf8_lossy(&probe.read_output("output", 256)?).into_owned();

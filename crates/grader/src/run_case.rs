@@ -158,7 +158,6 @@ fn run_spec(runnable: &Runnable, layout: Layout, output_cap: u64) -> RunSpec {
         env: program.env.clone(),
         dirs: contestant_dirs(program),
         preload: program.preload.clone(),
-        inherit_fds: false,
     }
 }
 
