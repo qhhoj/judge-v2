@@ -155,7 +155,7 @@ pub struct Config {
     pub drain_timeout_s: u64,
     #[serde(default = "default_data_wait")]
     pub data_wait_ms: u64,
-    /// Dev and e2e only: hold files `hold-ack`, `hold-begin`, `hold-end` (see `gates.rs`).
+    /// Dev and e2e only: where the `hold-ack` file is looked for (see `gates.rs`).
     #[serde(default)]
     pub control_dir: Option<PathBuf>,
     #[serde(default)]

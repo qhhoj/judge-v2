@@ -1,7 +1,6 @@
-//! One assignment from Assign to Final (docs/grading.md#assignment-lifetime).
+//! One assignment from Assign to Final.
 //!
-//! Lifecycle: gate `ack` → abort check → `Accepted` → source → resolve → grade (gate `begin` before
-//! `GradingStarted`) → flush cases → gate `end` → `Final`. The outcome is taken only once the runner has
+//! Lifecycle: gate (`gates.rs`) → abort check → `Accepted` → source → resolve → grade → flush cases → `Final`. The outcome is taken only once the runner has
 //! returned: `judge_submission` may still turn a Graded, IE or signature CE into `RETRY DATA_UNAVAILABLE`
 //! when it rechecks a loose-file problem's stamp at the end.
 
