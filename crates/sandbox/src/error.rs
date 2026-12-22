@@ -10,7 +10,7 @@ pub enum SandboxError {
     Dirty,
     #[error("bad meta file: {0}")]
     Meta(String),
-    #[error("the daemon holds inheritable fds {0:?}; a channel run would pass them into the box")]
+    #[error("this process holds inheritable fds {0:?}; a channel run would pass them into the box")]
     InheritableFds(Vec<i32>),
 }
 
