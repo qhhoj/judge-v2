@@ -269,7 +269,8 @@ impl IsolateBox {
         write_new(&self.box_path(name)?, &mut &bytes[..], 0o666)
     }
 
-    /// Opens a regular file the program left in the box for reading. A symlink is refused.
+    /// Opens a regular file the program left in the box for reading. `BadName` when there is none of that name
+    /// (absent, a symlink, not a regular file, not readable); any other error is the host's.
     pub fn open_output(&self, name: &str) -> Result<File, SandboxError> {
         let path = self.box_path(name)?;
         // O_NOFOLLOW refuses a symlink, O_NONBLOCK keeps a FIFO from hanging the open.
@@ -277,11 +278,29 @@ impl IsolateBox {
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(path)
-            .map_err(|_| SandboxError::BadName(name.to_string()))?;
+            .map_err(|error| {
+                if no_such_output(&error) { SandboxError::BadName(name.into()) } else { error.into() }
+            })?;
         if !file.metadata()?.is_file() {
             return Err(SandboxError::BadName(name.to_string()));
         }
         Ok(file)
+    }
+
+    /// `open_output`, with None for a file the program did not leave.
+    pub fn open_output_if_left(&self, name: &str) -> Result<Option<File>, SandboxError> {
+        match self.open_output(name) {
+            Err(SandboxError::BadName(_)) => Ok(None),
+            opened => opened.map(Some),
+        }
+    }
+
+    /// `read_output`, empty for a file the program did not leave.
+    pub fn read_output_if_left(&self, name: &str, cap: u64) -> Result<Vec<u8>, SandboxError> {
+        match self.read_output(name, cap) {
+            Err(SandboxError::BadName(_)) => Ok(Vec::new()),
+            read => read,
+        }
     }
 
     /// Gives the box file `existing` a second name (a symlink itself, never its target). Returns false, changing
@@ -521,6 +540,15 @@ fn write_new(target: &Path, from: &mut impl Read, mode: u32) -> Result<(), Sandb
 }
 
 /// Copies a program snapshot, keeping permission bits. Symlinks are refused.
+/// Whether opening a box file failed for what the program left there, not for the host: nothing of that name
+/// (or a name no file can have), a symlink, a socket, or a mode that keeps the judge out.
+fn no_such_output(error: &std::io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(libc::ENOENT | libc::ENAMETOOLONG | libc::ELOOP | libc::ENXIO | libc::EACCES)
+    )
+}
+
 fn copy_tree(src: &Path, dst: &Path) -> Result<(), SandboxError> {
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
@@ -617,6 +645,27 @@ if [ -e "$d/empty-meta" ]; then for a in "$@"; do case "$a" in --meta=*) : > "${
 
     fn calls(dir: &Path) -> Vec<String> {
         std::fs::read_to_string(dir.join("calls")).unwrap().lines().map(String::from).collect()
+    }
+
+    #[test]
+    fn an_output_the_program_did_not_leave_is_told_apart_from_a_host_error() {
+        let _serial = serial();
+        let dir = tempfile::tempdir().unwrap();
+        let b = IsolateBox::open(&fake_isolate(dir.path(), None), 7, None).unwrap();
+        std::os::unix::fs::symlink("/etc/hostname", b.dir().join("link")).unwrap();
+        std::os::unix::fs::symlink("loop", b.dir().join("loop")).unwrap();
+        std::fs::create_dir(b.dir().join("directory")).unwrap();
+        let _socket = std::os::unix::net::UnixListener::bind(b.dir().join("socket")).unwrap();
+        let too_long = "x".repeat(300);
+        for name in ["missing", "link", "loop", "directory", "socket", &too_long] {
+            assert!(matches!(b.open_output_if_left(name), Ok(None)), "{name}");
+            assert_eq!(b.read_output_if_left(name, 10), Ok(Vec::new()), "{name}");
+        }
+        for errno in [libc::EIO, libc::EMFILE, libc::ENFILE, libc::ENOMEM, libc::ESTALE] {
+            assert!(!no_such_output(&std::io::Error::from_raw_os_error(errno)), "errno {errno}");
+        }
+        std::fs::remove_dir_all(b.dir()).unwrap();
+        assert!(matches!(b.read_output_if_left("output", 10), Err(SandboxError::Io(_))));
     }
 
     #[test]

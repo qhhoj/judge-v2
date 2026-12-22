@@ -18,7 +18,10 @@ pub fn testlib_score(
     code: Option<i32>,
     scale: PartialScale,
 ) -> Result<CheckOutcome, GradeError> {
-    let as_interactor = |e: crate::checkers::CheckError| GradeError::Checker(format!("interactor: {}", e.0));
+    let as_interactor = |error| match error {
+        GradeError::Checker(message) => GradeError::Checker(format!("interactor: {message}")),
+        other => other,
+    };
     let message = testlib::read_result(helper).map_err(as_interactor)?;
-    testlib::interpret(&Ended { code, stderr, message: &message }, scale).map_err(as_interactor)
+    testlib::interpret(&Ended { code, stderr, message: &message }, scale).map_err(|e| as_interactor(e.into()))
 }

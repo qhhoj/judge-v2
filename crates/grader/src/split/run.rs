@@ -131,14 +131,14 @@ pub fn run_split(mut boxes: Boxes, case: &SplitCase, output: &Path) -> Result<Sp
     wait_all(&mut session, host_deadline(&jury.limits))?;
     let contestant_run = contestant_result(boxes.solution, &contestant.limits)?;
     let (jury_verdict, jury_time_s) = jury_result(boxes.helper, case, (&jury.limits, output))?;
-    let charge = boxes.helper.read_output(CHARGE_FILE, CHARGE_BYTES).unwrap_or_default();
+    let charge = boxes.helper.read_output_if_left(CHARGE_FILE, CHARGE_BYTES)?;
     Ok(SplitRun {
         contestant: contestant_run,
         contestant_limits: contestant.limits,
         jury: jury_verdict,
         jury_time_s,
         served_s: served_seconds(&charge, jury_time_s),
-        protocol_fault: boxes.helper.open_output(PROTOCOL_FAULT_FILE).is_ok(),
+        protocol_fault: boxes.helper.open_output_if_left(PROTOCOL_FAULT_FILE)?.is_some(),
     })
 }
 
@@ -177,7 +177,7 @@ fn jury_result(
 ) -> Result<(RunVerdict, f64), GradeError> {
     let meta = sandbox.read_meta()?;
     // One byte past the cap tells "exactly the cap" (fine) from "over it" (OLE).
-    let written = sandbox.read_output(JURY_OUTPUT, case.output_cap + 1).unwrap_or_default();
+    let written = sandbox.read_output_if_left(JURY_OUTPUT, case.output_cap + 1)?;
     std::fs::write(output, &written)?;
     let usage = OutputUse { written: written.len() as u64, cap: case.output_cap, ..OutputUse::UNMEASURED };
     Ok((not_internal(classify(&meta, usage, limits))?, meta.time_s))

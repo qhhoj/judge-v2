@@ -217,10 +217,10 @@ impl CustomChecker {
         let run = self.run(sandbox, layout)?;
         let outcome = if self.kind == CustomKind::Themis {
             // A themis checker prints its score last on stdout.
-            themis::interpret(run.code, &read_report(sandbox, STDOUT, End::Tail).text)?
+            themis::interpret(run.code, &read_report(sandbox, STDOUT, End::Tail)?.text)?
         } else {
-            let stdout = read_report(sandbox, STDOUT, End::Head).text;
-            let stderr = read_report(sandbox, STDERR, End::Head).text;
+            let stdout = read_report(sandbox, STDOUT, End::Head)?.text;
+            let stderr = read_report(sandbox, STDERR, End::Head)?.text;
             interpret(&ExitReport { code: run.code, stdout, stderr })?
         };
         Ok(CheckOutcome { jury_time_s: run.time_s, ..outcome })
@@ -231,7 +231,7 @@ impl CustomChecker {
         let scale = PartialScale { mode: self.partial, case_points: layout.io.points };
         let run = self.run(sandbox, layout)?;
         let message = testlib::read_result(sandbox)?;
-        let stderr = read_report(sandbox, STDERR, End::Tail);
+        let stderr = read_report(sandbox, STDERR, End::Tail)?;
         let outcome =
             testlib::interpret(&Ended { code: run.code, stderr: &stderr, message: &message }, scale)?;
         Ok(CheckOutcome { jury_time_s: run.time_s, ..outcome })

@@ -9,7 +9,7 @@ use super::report_window::{REPORT_WINDOW, Report};
 use super::{CheckError, CheckOutcome};
 use crate::error::GradeError;
 use judge_sandbox::IsolateBox;
-use std::io::Read;
+use judge_sandbox::error::SandboxError;
 
 /// The result file, created empty by the judge in the freshly staged helper box before each run.
 pub const RESULT_FILE: &str = ".result.txt";
@@ -34,14 +34,16 @@ pub fn create_result_file(sandbox: &IsolateBox) -> Result<(), GradeError> {
 }
 
 /// testlib's quit message from the result file after the run (empty when the program wrote none). A file
-/// that is gone, unreadable or longer than the window is a checker error.
-pub fn read_result(sandbox: &IsolateBox) -> Result<String, CheckError> {
-    let lost = || CheckError(format!("the result file `{RESULT_FILE}` could not be read"));
-    let file = sandbox.open_output(RESULT_FILE).map_err(|_| lost())?;
-    let mut bytes = Vec::new();
-    file.take(REPORT_WINDOW + 1).read_to_end(&mut bytes).map_err(|_| lost())?;
+/// that is gone or longer than the window is a checker error.
+pub fn read_result(sandbox: &IsolateBox) -> Result<String, GradeError> {
+    let bytes = sandbox.read_output(RESULT_FILE, REPORT_WINDOW + 1).map_err(|error| match error {
+        SandboxError::BadName(_) => {
+            GradeError::Checker(format!("the result file `{RESULT_FILE}` could not be read"))
+        }
+        host => host.into(),
+    })?;
     if bytes.len() as u64 > REPORT_WINDOW {
-        return Err(CheckError(format!("the result file is over {} KiB", REPORT_WINDOW >> 10)));
+        return Err(GradeError::Checker(format!("the result file is over {} KiB", REPORT_WINDOW >> 10)));
     }
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }

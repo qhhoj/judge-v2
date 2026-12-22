@@ -4,6 +4,7 @@
 //! whole stream can refuse it.
 
 use judge_sandbox::IsolateBox;
+use judge_sandbox::error::SandboxError;
 use std::io::{Read, Seek, SeekFrom};
 
 /// How much of one helper stream is read back.
@@ -24,11 +25,11 @@ pub struct Report {
     pub cut: bool,
 }
 
-/// The box file `name` through a window at `end`. A missing or unreadable file is an empty stream.
-pub fn read_report(sandbox: &IsolateBox, name: &str, end: End) -> Report {
-    let Ok(mut file) = sandbox.open_output(name) else { return Report::default() };
-    let read = file.metadata().and_then(|meta| read_window(&mut file, meta.len(), end, REPORT_WINDOW));
-    read.unwrap_or_default()
+/// The box file `name` through a window at `end`. A file the program did not leave is an empty stream.
+pub fn read_report(sandbox: &IsolateBox, name: &str, end: End) -> Result<Report, SandboxError> {
+    let Some(mut file) = sandbox.open_output_if_left(name)? else { return Ok(Report::default()) };
+    let len = file.metadata()?.len();
+    Ok(read_window(&mut file, len, end, REPORT_WINDOW)?)
 }
 
 fn read_window(stream: &mut (impl Read + Seek), len: u64, end: End, window: u64) -> std::io::Result<Report> {

@@ -176,7 +176,7 @@ fn decide(
         memory_kib: result.memory_kib,
         check: None,
     };
-    let report = read_report(boxes.helper, MANAGER_STDERR, End::Tail);
+    let report = read_report(boxes.helper, MANAGER_STDERR, End::Tail)?;
     if solution_wins(&own.verdict, &interactor_verdict, &report) && !interactor_failed(&interactor_verdict) {
         return Ok(own);
     }
