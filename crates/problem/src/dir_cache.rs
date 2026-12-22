@@ -18,6 +18,14 @@ struct State {
     building: HashSet<String>,
 }
 
+impl State {
+    /// Takes an entry out and marks its key as building, so nobody rebuilds it before its files are deleted.
+    fn unmap(&mut self, key: &str) -> u64 {
+        self.building.insert(key.to_string());
+        self.entries.remove(key).map_or(0, |entry| entry.bytes)
+    }
+}
+
 type Shared = Arc<(Mutex<State>, Condvar)>;
 
 fn lock(shared: &Shared) -> MutexGuard<'_, State> {
@@ -119,13 +127,22 @@ impl DirCache {
     /// find the same fault. Returns whether the entry is gone.
     pub fn invalidate(&self, key: &str) -> bool {
         let mut state = lock(&self.state);
-        if state.entries.get(key).is_some_and(|entry| entry.leases > 0) {
-            return false;
+        match state.entries.get(key) {
+            // Never built, or being built or deleted by another caller: the directory is not ours to touch.
+            None => return true,
+            Some(entry) if entry.leases > 0 => return false,
+            Some(_) => {}
         }
-        state.entries.remove(key);
+        state.unmap(key);
         drop(state);
-        let _ = std::fs::remove_dir_all(self.root.join(key));
+        self.delete_unmapped(key);
         true
+    }
+
+    /// Deletes the files of a key taken out with `State::unmap`, then lets callers build it again.
+    fn delete_unmapped(&self, key: &str) {
+        let _reserved = BuildGuard { state: &self.state, key };
+        let _ = std::fs::remove_dir_all(self.root.join(key));
     }
 
     /// Leases a built entry; when the key is absent, marks it as building and returns None.
@@ -173,16 +190,12 @@ impl DirCache {
             while total > self.max_bytes {
                 let free = state.entries.iter().filter(|(_, e)| e.leases == 0);
                 let Some(key) = free.min_by_key(|(_, e)| e.last_used).map(|(k, _)| k.clone()) else { break };
-                if let Some(entry) = state.entries.remove(&key) {
-                    total -= entry.bytes;
-                }
-                state.building.insert(key.clone());
+                total -= state.unmap(&key);
                 victims.push(key);
             }
         }
         for key in victims {
-            let _ = std::fs::remove_dir_all(self.root.join(&key));
-            drop(BuildGuard { state: &self.state, key: &key });
+            self.delete_unmapped(&key);
         }
     }
 }
@@ -305,5 +318,28 @@ mod tests {
                 .unwrap(),
         );
         assert_eq!(rebuilds.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_leased_entry_keeps_its_files_while_another_caller_invalidates_its_key() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = DirCache::new(root.path().into(), 1 << 20);
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let lost = std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !done.load(Ordering::SeqCst) {
+                    cache.invalidate("k");
+                }
+            });
+            let lost = (0..20_000)
+                .filter(|_| match cache.get_or_build("k", fill(1)) {
+                    Ok(lease) => !lease.path().join("f").exists(),
+                    Err(_) => true,
+                })
+                .count();
+            done.store(true, Ordering::SeqCst);
+            lost
+        });
+        assert_eq!(lost, 0);
     }
 }
