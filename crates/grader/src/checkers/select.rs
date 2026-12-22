@@ -1,4 +1,4 @@
-//! init.yml checker → a checker (docs/grading.md#checkers).
+//! init.yml checker → a checker.
 
 use super::custom::PartialPoints;
 use super::easy::Easy;

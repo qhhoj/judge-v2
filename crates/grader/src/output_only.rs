@@ -1,4 +1,4 @@
-//! Submissions that are outputs, not programs (docs/grading.md#languages).
+//! Submissions that are outputs, not programs.
 
 use crate::error::GradeError;
 use std::collections::{HashMap, HashSet};

@@ -1,4 +1,4 @@
-//! testlib checkers and interactors (docs/grading.md#checkers). Each run gets a result file the judge
+//! testlib checkers and interactors. Each run gets a result file the judge
 //! creates (`<args> .result.txt`): testlib writes its quit message there, apart from anything the program
 //! printed, and its verdict is the exit code. Helpers are built with `TESTSYS`, so `_pc(n)` exits 50 + n
 //! instead of colliding with the other codes.

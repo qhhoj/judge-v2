@@ -1,6 +1,6 @@
 //! Split signature (`signature_grader.split`): the jury entry and the contestant's functions run in two boxes,
 //! joined by two pipes, with C++ glue generated from the problem header (`judge_interface`); the contestant box
-//! holds only the contestant's program (docs/grading.md#split-signature).
+//! holds only the contestant's program.
 //!
 //! Where things live: what the build reads from the problem in `sources`; the jury build (roles from the
 //! compiled entry, cached per language key) in `jury`; the contestant build in `contestant`; `nm` listings in

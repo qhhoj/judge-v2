@@ -84,7 +84,7 @@ fn open_case<'c>(problem: &ResolvedProblem, case: &'c PlannedCase) -> Result<Cas
     })
 }
 
-/// Shared by the program and output judges: the problem's files, the checker and the scratch directory.
+/// What every judge with a checker needs: the problem's files, the checker and the scratch directory.
 pub struct CaseContext<'a> {
     pub problem: &'a ResolvedProblem,
     pub check: Check,
@@ -278,7 +278,7 @@ impl CaseJudge for OutputCases<'_> {
     }
 }
 
-/// WA with `UNREADABLE_ZIP`: the contestant's mistake, so not IE (IE is kept for judge faults, docs/grading.md#verdict-rules).
+/// WA with `UNREADABLE_ZIP`: the contestant's mistake, so not IE (IE is kept for judge faults).
 fn unreadable_output() -> CaseVerdict {
     CaseVerdict::failed(Status::Wa, 0.0, 0, UNREADABLE_ZIP.into())
 }

@@ -1,4 +1,4 @@
-//! Jury files carried out of the helper box: a checker run resets the box, so whatever the jury wrote for it
+//! Jury files carried out of the helper box: a checker run resets the box, so what the jury wrote for it
 //! (`tout`) is copied to scratch first.
 
 use crate::error::GradeError;

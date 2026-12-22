@@ -1,4 +1,4 @@
-//! One submission: plan, build, choose the checker, grade (docs/grading.md#assignment-lifetime).
+//! One submission: plan, build, choose the checker, grade.
 //!
 //! Refusals come first and never touch a box: an init.yml feature this judge does not grade is
 //! `RETRY UNSUPPORTED`; a language key with no runtime here (SCRATCH, or a key the daemon removed at

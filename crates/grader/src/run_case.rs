@@ -1,4 +1,4 @@
-//! One case of the solution in a fresh box (every run starts from a fresh `--init`, docs/grading.md#box-lifecycle).
+//! One case of the solution in a fresh box (every run starts from a fresh `--init`).
 
 use crate::error::GradeError;
 use crate::file_io::SolutionFileIo;
@@ -251,7 +251,7 @@ pub(crate) fn reported_memory(meta: &Meta, verdict: &RunVerdict) -> u64 {
 }
 
 /// JVM OutOfMemoryError → MLE; an uncaught exception (the language's marker on stderr) → RTE named by
-/// the exception (DMOJ reports these as RTE, not IR; docs/grading.md#uncaught-exceptions). `stderr` is what
+/// the exception (DMOJ reports these as RTE, not IR). `stderr` is what
 /// was kept of the run's stderr (`STDERR_KEEP`): the last 64 KiB of its first 16 MiB.
 pub(crate) fn refine(verdict: RunVerdict, program: &Program, stderr: &Drained) -> RunVerdict {
     if !matches!(verdict, RunVerdict::Rte { .. } | RunVerdict::Ir { .. }) || !keeps_stderr(program) {
@@ -277,9 +277,8 @@ fn clip(text: &str) -> String {
     text[..end].to_string()
 }
 
-/// Names the uncaught exception when stderr carries the language's marker, else None. `style` says where
-/// the name is (`ExceptionStyle`); only the traceback nearest the end counts for the header styles, so
-/// text printed before it (warnings, debug output) is ignored.
+/// Names the uncaught exception when stderr carries the language's marker, else None. `LastLine` reads
+/// the last marker, the other styles the first, so text the program printed itself may be named.
 pub fn exception_reason(stderr: &str, marker: &str, style: ExceptionStyle) -> Option<String> {
     let lines: Vec<&str> = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     let reason = match style {

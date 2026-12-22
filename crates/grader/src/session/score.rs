@@ -1,6 +1,5 @@
-//! Score sources: how a finished manager's run becomes a check outcome. `testlib_score`: testlib exit code plus
-//! the message in its result file, as for interactors today. The problem checker and the plain manager exit join with split
-//! signature and Communication.
+//! How a finished testlib jury program's run becomes a check outcome: its exit code plus the message in its
+//! result file.
 
 use crate::checkers::CheckOutcome;
 use crate::checkers::custom::PartialScale;

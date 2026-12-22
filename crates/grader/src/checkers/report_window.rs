@@ -1,5 +1,5 @@
 //! A helper's stdout or stderr, read back through a window of at most `REPORT_WINDOW` bytes at the end of the
-//! stream where its protocol puts the verdict (docs/grading.md#checkers). A stream longer than the window keeps
+//! stream where its protocol puts the verdict. A stream longer than the window keeps
 //! only whole lines and is marked `cut`, so no verdict is read from part of a line and a rule that needs the
 //! whole stream can refuse it.
 

@@ -1,4 +1,4 @@
-//! TLE re-run (COR-48, docs/grading.md#tle-re-run): a case that ends TLE on its own, under the hard cap, is
+//! TLE re-run: a case that ends TLE on its own, under the hard cap, is
 //! judged once more while it holds the host alone (`RunGate::exclusive`), and that second result is the case's.
 //! CPU time under load is not the program's own: other slots share the cache and memory bandwidth (x1.46 for
 //! cache-bound code measured on production with 4 slots busy), so a TLE under load may be an AC alone.
